@@ -237,7 +237,7 @@ class const InputMappingDefault._() {
   static const InputMapping invertedPen = .preset(eraserPreset);
   static const InputMapping firstPenButton = .new(2);
   static const InputMapping secondPenButton = .new(1);
-  static const InputMapping touch = .new(InputMapping.activeToolValue);
+  static const InputMapping touch = .new(InputMapping.handToolValue);
 }
 
 @immutable

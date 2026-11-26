@@ -1,9 +1,10 @@
 part of '../renderer.dart';
 
 class PdfRenderer extends Renderer<PdfElement> {
-  final AsyncResource<({ui.Image image, double? scale})> _image;
+  final AsyncResource<({ui.Image image, double? scale, int? bucket})> _image;
   ui.Image? get image => _image.value?.image;
   double? get renderedScale => _image.value?.scale;
+  int? get _renderedBucket => _image.value?.bucket;
   bool get ownsImage => _image.ownsValue;
 
   PdfRenderer(
@@ -12,9 +13,12 @@ class PdfRenderer extends Renderer<PdfElement> {
     ui.Image? image,
     double? renderedScale,
     bool ownsImage = true,
+    int? renderedBucket,
   ]) : _image = AsyncResource(
          disposeValue: (value) => value.image.dispose(),
-         value: image == null ? null : (image: image, scale: renderedScale),
+         value: image == null
+             ? null
+             : (image: image, scale: renderedScale, bucket: renderedBucket),
          ownsValue: ownsImage,
        );
 
@@ -67,6 +71,9 @@ class PdfRenderer extends Renderer<PdfElement> {
     if (uri != null && uri.hasScheme && !uri.isScheme('file')) return false;
     final sourcePath = uri?.path ?? element.source;
     final shouldUpdate = sourcePath == path;
+    if (shouldUpdate) {
+      _image.clear();
+    }
     return shouldUpdate;
   }
 
@@ -88,13 +95,20 @@ class PdfRenderer extends Renderer<PdfElement> {
       final paint = Paint()
         ..color = element.background.a > 0
             ? element.background.toColor()
-            : Colors.grey
+            : Colors.grey.shade200
         ..style = PaintingStyle.fill;
       canvas.drawRect(rect, paint);
     } else {
+      final currentScale = transform.size * transform.pixelRatio;
+      final isFastZoom =
+          transform.friction != null ||
+          (renderedScale != null &&
+              renderedScale! > 0 &&
+              (renderedScale! - currentScale).abs() > renderedScale! * 0.15);
       final paint = Paint()
-        ..filterQuality = FilterQuality.high
-        ..isAntiAlias = true;
+        ..filterQuality =
+            isFastZoom ? FilterQuality.low : FilterQuality.medium
+        ..isAntiAlias = !isFastZoom;
       final signedSize = _signedSize;
       canvas.save();
       canvas.translate(element.position.x, element.position.y);
@@ -160,10 +174,15 @@ class PdfRenderer extends Renderer<PdfElement> {
     CameraTransform renderTransform,
     ui.Size size,
   ) async {
+    final isZooming =
+        editorController.rendererCubit.isZoomInteracting ||
+        renderTransform.friction != null;
     return _renderImage(
       blocState.assetService,
       blocState.data,
       renderTransform.size * renderTransform.pixelRatio,
+      lowRes: isZooming,
+      onRepaint: editorController.rendererCubit.refreshRepaint,
     );
   }
 
@@ -174,22 +193,78 @@ class PdfRenderer extends Renderer<PdfElement> {
     CameraTransform renderTransform,
     ui.Size size,
   ) async {
-    final scale = renderTransform.size * renderTransform.pixelRatio;
-    if (renderedScale != null && (renderedScale! - scale).abs() < 0.001) {
+    final isZooming =
+        editorController.rendererCubit.isZoomInteracting ||
+        renderTransform.friction != null;
+    if (isZooming && image != null) {
       return;
     }
-    return _renderImage(blocState.assetService, blocState.data, scale);
+    final scale = renderTransform.size * renderTransform.pixelRatio;
+    return _renderImage(
+      blocState.assetService,
+      blocState.data,
+      scale,
+      lowRes: isZooming,
+      onRepaint: editorController.rendererCubit.refreshRepaint,
+    );
   }
 
   Future<void> _renderImage(
     AssetService assetService,
     NoteData document,
-    double scale,
-  ) async {
-    if (image != null &&
-        renderedScale != null &&
-        (renderedScale! - scale).abs() < 0.001) {
+    double scale, {
+    bool lowRes = false,
+    VoidCallback? onRepaint,
+  }) async {
+    final renderRect = rect;
+    final maxSide = max(renderRect.width.abs(), renderRect.height.abs());
+    if (maxSide <= 0) return;
+
+    final effectiveScale = lowRes ? scale * 0.45 : scale;
+    final desiredBucket = AssetService.quantizePdfDimension(
+      maxSide * effectiveScale,
+      lowRes: lowRes,
+    );
+
+    if (image != null) {
+      if (lowRes) return;
+      if (_renderedBucket == desiredBucket) return;
+    }
+
+    // Fast synchronous LRU cache hit for exact bucket
+    final exactCached = assetService.getCachedPdfPage(
+      element.source,
+      element.page,
+      desiredBucket,
+      element.invert,
+    );
+    if (exactCached != null) {
+      await _image.load(
+        (_) async => (
+          image: exactCached,
+          scale: lowRes ? scale * 0.45 : scale,
+          bucket: desiredBucket,
+        ),
+      );
+      onRepaint?.call();
       return;
+    }
+
+    // Seed with any already-cached resolution so there is no grey flash
+    if (image == null) {
+      final fallbackCached = assetService.getAnyCachedPdfPage(
+        element.source,
+        element.page,
+        element.invert,
+        preferredBucket: desiredBucket,
+      );
+      if (fallbackCached != null) {
+        await _image.load(
+          (_) async => (image: fallbackCached, scale: 0.0, bucket: -1),
+        );
+        onRepaint?.call();
+        if (lowRes) return;
+      }
     }
 
     await _image.load(
@@ -200,52 +275,71 @@ class PdfRenderer extends Renderer<PdfElement> {
         );
         if (data == null || task.isCanceled) return null;
 
-        var renderScale = scale;
-        const double maxDimension = 2048.0;
-        final renderRect = rect;
-        if (renderRect.width * renderScale > maxDimension) {
-          renderScale = maxDimension / renderRect.width;
-        }
-        if (renderRect.height * renderScale > maxDimension) {
-          renderScale = maxDimension / renderRect.height;
-        }
-
-        final width = (renderRect.width * renderScale).toInt();
-        final height = (renderRect.height * renderScale).toInt();
+        final ratio = desiredBucket / maxSide;
+        final width = max(1, (renderRect.width.abs() * ratio).round());
+        final height = max(1, (renderRect.height.abs() * ratio).round());
         if (width <= 0 || height <= 0) return null;
 
-        final raster = await data.pages
-            .elementAtOrNull(element.page)
-            ?.render(
-              x: 0,
-              y: 0,
-              width: width,
-              height: height,
-              fullWidth: width.toDouble(),
-              fullHeight: height.toDouble(),
+        return assetService.runPdfRenderTask(() async {
+          if (task.isCanceled) return null;
+          final rechecked = assetService.getCachedPdfPage(
+            element.source,
+            element.page,
+            desiredBucket,
+            element.invert,
+          );
+          if (rechecked != null) {
+            return (
+              image: rechecked,
+              scale: lowRes ? scale * 0.45 : scale,
+              bucket: desiredBucket,
             );
-        if (raster == null) return null;
-        late ui.Image uiImage;
-        img.Image? imageToInvert;
-        try {
-          if (task.isCanceled) return null;
-          if (element.invert) {
-            imageToInvert = raster.createImageNF();
-          } else {
-            uiImage = await raster.createImage();
           }
-        } finally {
-          raster.dispose();
-        }
-        if (imageToInvert != null) {
-          final cmd = img.Command()
-            ..image(imageToInvert)
-            ..invert();
-          final converted = await cmd.getImage();
-          if (task.isCanceled) return null;
-          uiImage = await convertImageToFlutterUi(converted ?? imageToInvert);
-        }
-        return (image: uiImage, scale: scale);
+
+          final raster = await data.pages
+              .elementAtOrNull(element.page)
+              ?.render(
+                x: 0,
+                y: 0,
+                width: width,
+                height: height,
+                fullWidth: width.toDouble(),
+                fullHeight: height.toDouble(),
+              );
+          if (raster == null) return null;
+          late ui.Image uiImage;
+          img.Image? imageToInvert;
+          try {
+            if (task.isCanceled) return null;
+            if (element.invert) {
+              imageToInvert = raster.createImageNF();
+            } else {
+              uiImage = await raster.createImage();
+            }
+          } finally {
+            raster.dispose();
+          }
+          if (imageToInvert != null) {
+            final cmd = img.Command()
+              ..image(imageToInvert)
+              ..invert();
+            final converted = await cmd.getImage();
+            if (task.isCanceled) return null;
+            uiImage = await convertImageToFlutterUi(converted ?? imageToInvert);
+          }
+          assetService.putCachedPdfPage(
+            element.source,
+            element.page,
+            desiredBucket,
+            element.invert,
+            uiImage,
+          );
+          return (
+            image: uiImage,
+            scale: lowRes ? scale * 0.45 : scale,
+            bucket: desiredBucket,
+          );
+        });
       },
       onError: (error, stackTrace) {
         talker.error(
@@ -256,6 +350,7 @@ class PdfRenderer extends Renderer<PdfElement> {
         _image.clear();
       },
     );
+    onRepaint?.call();
   }
 
   @override
@@ -285,6 +380,7 @@ class PdfRenderer extends Renderer<PdfElement> {
       image,
       renderedScale,
       false,
+      _renderedBucket,
     );
   }
 

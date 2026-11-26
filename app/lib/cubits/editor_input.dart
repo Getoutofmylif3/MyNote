@@ -7,7 +7,7 @@ sealed class EditorInputState with _$EditorInputState {
     @Default([]) List<int> pointers,
     int? buttons,
     @Default(false) bool penDetected,
-    @Default(false) bool sessionPenOnlyInput,
+    @Default(true) bool sessionPenOnlyInput,
     @Default(HideState.visible) HideState hideUi,
   }) = _EditorInputState;
 }
@@ -53,9 +53,22 @@ class EditorInputCubit(
     return state.sessionPenOnlyInput;
   }
 
+  bool get singleFingerTouchPanEnabled {
+    final settings = settingsCubit.state;
+    final touchMapping = settings.inputConfiguration.touch;
+    if (touchMapping.preset == null &&
+        touchMapping.value == InputMapping.handToolValue) {
+      return true;
+    }
+    return touchMapping.preset == null &&
+        touchMapping.value == InputMapping.activeToolValue &&
+        effectivePenOnlyInput;
+  }
+
   bool get moveEnabled =>
-      (settingsCubit.state.inputGestures && state.pointers.length > 1) &&
-      settingsCubit.state.moveOnGesture;
+      settingsCubit.state.moveOnGesture &&
+      ((settingsCubit.state.inputGestures && state.pointers.length > 1) ||
+          (singleFingerTouchPanEnabled && state.pointers.isNotEmpty));
 
   void detectPen(bool detected) {
     if (state.penDetected == detected) return;

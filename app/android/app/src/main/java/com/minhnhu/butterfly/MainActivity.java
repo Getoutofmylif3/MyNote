@@ -1,4 +1,4 @@
-package dev.linwood.butterfly;
+package com.minhnhu.butterfly;
 
 import android.content.ContentResolver;
 import android.content.Intent;

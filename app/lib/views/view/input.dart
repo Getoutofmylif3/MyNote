@@ -130,6 +130,37 @@ class _ViewportInputCoordinator {
               ))) {
         return false;
       }
+      // Palm-before-stylus rejection: if finger/palm touched right before S Pen,
+      // cancel active touch pointers so S Pen immediately writes cleanly.
+      if (event.kind == .stylus || event.kind == .invertedStylus) {
+        final touchPointers = _activePointers.entries
+            .where((entry) => entry.value == .touch)
+            .map((entry) => entry.key)
+            .toList();
+        if (touchPointers.isNotEmpty) {
+          for (final p in touchPointers) {
+            _activePointers.remove(p);
+          }
+          _activePointers[pointer] = event.kind;
+          unawaited(
+            _withInputLock(() async {
+              for (final p in touchPointers) {
+                input.cubit.inputCubit.removePointer(p);
+                _pointerKinds.remove(p);
+              }
+              input.cubit.inputCubit.removeButtons();
+              _handlerHandlesScaleGesture = null;
+              _gestureHandler = null;
+              input.cubit.toolCubit.resetReleaseHandler(
+                input.bloc,
+                input.cubit.rendererCubit,
+              );
+              await _handlePointerDown(event, input);
+            }),
+          );
+          return true;
+        }
+      }
       _activePointers[pointer] = event.kind;
     } else if (!_activePointers.containsKey(pointer)) {
       // Ignore the rest of a sequence if its down was filtered out.
@@ -222,10 +253,18 @@ class _ViewportInputCoordinator {
       ruler.beginTransform(event.localPosition);
       return;
     }
-    if (handler.canChange(event, eventContext)) {
+    final forceTouchPan =
+        event.kind == .touch &&
+        cubit.inputCubit.singleFingerTouchPanEnabled &&
+        !cubit.isEditingText;
+    if (forceTouchPan || handler.canChange(event, eventContext)) {
       await _changeTemporaryTool(event.kind, event.buttons, input);
     }
     if (!_isCurrentInput(generation)) return;
+    if (forceTouchPan || _isTouchMoveGesture(cubit)) {
+      _handlerHandlesScaleGesture = false;
+      return;
+    }
     if (_isHandlerGesture) {
       await getHandler().onPointerDown(event, eventContext);
     }
@@ -495,6 +534,7 @@ class _ViewportInputCoordinator {
     // drawing is disabled, including a hand tool assigned to a pointer.
     if (handler is! GeneralHandHandler &&
         handler is! SelectHandler &&
+        !cubit.inputCubit.singleFingerTouchPanEnabled &&
         !settings.inputGestures) {
       return;
     }
@@ -523,13 +563,19 @@ class _ViewportInputCoordinator {
     }
 
     final scaleDelta = details.scale / _gestureScale;
+    final isZoomDelta = (scaleDelta - 1).abs() > 0.0005;
+    if (isZoomDelta) {
+      cubit.rendererCubit.notifyZoomInteraction();
+    }
     cubit.transformCubit.zoomConstrained(
       (scaleDelta - 1) * settings.zoomGestureSensitivity + 1,
       cursor: details.localFocalPoint,
       runtime: cubit,
     );
     _gestureScale = details.scale;
-    _delayBakeUnlessSmooth(settings, input.delayBake);
+    if (!cubit.rendererCubit.isZoomInteracting) {
+      _delayBakeUnlessSmooth(settings, input.delayBake);
+    }
   });
 
   Future<void> handleScaleEnd(
@@ -587,6 +633,7 @@ class _ViewportInputCoordinator {
     final keyboard = HardwareKeyboard.instance;
 
     if (!keyboard.isShiftPressed && keyboard.isControlPressed) {
+      cubit.rendererCubit.notifyZoomInteraction();
       cubit.transformCubit.zoomConstrained(
         -(event.scrollDelta.dx + event.scrollDelta.dy / 2) *
                 settings.zoomGestureSensitivity /
@@ -605,13 +652,18 @@ class _ViewportInputCoordinator {
         bloc: input.bloc,
         currentArea: input.state.currentArea,
       );
+      if (event.size != 0) {
+        cubit.rendererCubit.notifyZoomInteraction();
+      }
       cubit.transformCubit.zoomConstrained(
         event.size * settings.zoomGestureSensitivity / -100 + 1,
         cursor: event.localPosition,
         runtime: cubit,
       );
     }
-    _delayBakeUnlessSmooth(settings, input.delayBake);
+    if (!cubit.rendererCubit.isZoomInteracting) {
+      _delayBakeUnlessSmooth(settings, input.delayBake);
+    }
   }
 
   Future<void> _changeTemporaryTool(
@@ -636,6 +688,41 @@ class _ViewportInputCoordinator {
       }
     }
     _heldShortcutKeyId = holdShortcutKeyId;
+
+    // 1-finger touch defaults to panning without drawing accidental ink
+    if (kind == .touch &&
+        holdShortcutKeyId == null &&
+        cubit.inputCubit.singleFingerTouchPanEnabled) {
+      cubit.toolCubit.changeTemporaryHandlerMove(cubit.rendererCubit);
+      return;
+    }
+
+    // Stylus (S Pen) always writes/draws even if HandTool was active on toolbar
+    if (kind == .stylus &&
+        holdShortcutKeyId == null &&
+        mapping == const InputMapping(InputMapping.activeToolValue) &&
+        cubit.toolCubit.state.handler is GeneralHandHandler) {
+      final docState = input.state;
+      final penIndex = docState is DocumentLoadSuccess
+          ? docState.info.tools.indexWhere((t) => t is PenTool)
+          : -1;
+      if (penIndex >= 0) {
+        await cubit.toolCubit.changeTemporaryHandlerIndex(
+          context,
+          cubit,
+          penIndex,
+          temporaryState: TemporaryState.removeAfterRelease,
+        );
+      } else {
+        await cubit.toolCubit.changeTemporaryHandler(
+          context,
+          cubit,
+          Tool.pen(),
+          temporaryState: TemporaryState.removeAfterRelease,
+        );
+      }
+      return;
+    }
 
     switch (mapping) {
       case InputMapping(preset: final preset?):

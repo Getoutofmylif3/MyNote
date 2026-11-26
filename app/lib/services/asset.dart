@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -12,11 +14,159 @@ import 'package:pdfrx/pdfrx.dart';
 Uint8List? _getDataFromSource((NoteData, String) message) =>
     element_helper.getDataFromSource(message.$1, message.$2);
 
+typedef _PdfPageKey = ({String source, int page, int bucket, bool invert});
+typedef _ScaledImageKey = ({String path, int bucket});
+
+class _RenderSemaphore {
+  _RenderSemaphore(this._maxConcurrent);
+
+  final int _maxConcurrent;
+  int _running = 0;
+  final Queue<Completer<void>> _waiters = Queue<Completer<void>>();
+
+  Future<T> run<T>(Future<T> Function() action) async {
+    if (_running >= _maxConcurrent) {
+      final waiter = Completer<void>();
+      _waiters.addLast(waiter);
+      await waiter.future;
+    }
+    _running++;
+    try {
+      return await action();
+    } finally {
+      _running--;
+      if (_waiters.isNotEmpty) {
+        _waiters.removeFirst().complete();
+      }
+    }
+  }
+}
+
 class AssetService() {
+  static const List<int> _pdfScaleBuckets = [
+    256,
+    384,
+    512,
+    768,
+    1024,
+    1448,
+    2048,
+  ];
+  static const List<int> _imageScaleBuckets = [512, 1024, 2048];
+  static const int _maxPdfCacheBytes = 96 * 1024 * 1024;
+  static const int _maxScaledImageCacheBytes = 64 * 1024 * 1024;
+
   final Map<String, Future<ui.Image?>> _images = {};
   final Map<String, Future<Uint8List?>> _dataCache = {};
   final Map<String, Future<PdfDocument?>> _pdfs = {};
+  final LinkedHashMap<_PdfPageKey, ({ui.Image image, int bytes})>
+  _pdfPageCache = LinkedHashMap();
+  final LinkedHashMap<_ScaledImageKey, ({ui.Image image, int bytes})>
+  _scaledImageCache = LinkedHashMap();
+  final Map<_ScaledImageKey, Future<ui.Image?>> _pendingScaledImages = {};
+  final _RenderSemaphore _pdfRenderSemaphore = _RenderSemaphore(2);
+
+  int _pdfCacheBytes = 0;
+  int _scaledImageCacheBytes = 0;
   bool _disposed = false;
+
+  static int quantizePdfDimension(double targetMaxEdge, {bool lowRes = false}) {
+    final cap = lowRes ? 768 : 2048;
+    final clamped = targetMaxEdge.clamp(128.0, cap.toDouble());
+    for (final bucket in _pdfScaleBuckets) {
+      if (bucket >= cap) return cap;
+      if (clamped <= bucket * 1.12) return bucket;
+    }
+    return cap;
+  }
+
+  static int quantizeImageDimension(
+    double targetMaxEdge, {
+    bool lowRes = false,
+  }) {
+    final cap = lowRes ? 768 : 2048;
+    final clamped = targetMaxEdge.clamp(256.0, cap.toDouble());
+    for (final bucket in _imageScaleBuckets) {
+      if (bucket >= cap) return cap;
+      if (clamped <= bucket * 1.15) return bucket;
+    }
+    return cap;
+  }
+
+  Future<T> runPdfRenderTask<T>(Future<T> Function() action) =>
+      _pdfRenderSemaphore.run(action);
+
+  ui.Image? getCachedPdfPage(
+    String source,
+    int page,
+    int bucket,
+    bool invert,
+  ) {
+    if (_disposed) return null;
+    final key = (source: source, page: page, bucket: bucket, invert: invert);
+    final entry = _pdfPageCache.remove(key);
+    if (entry == null) return null;
+    _pdfPageCache[key] = entry;
+    return entry.image.clone();
+  }
+
+  ui.Image? getAnyCachedPdfPage(
+    String source,
+    int page,
+    bool invert, {
+    int? preferredBucket,
+  }) {
+    if (_disposed) return null;
+    _PdfPageKey? bestKey;
+    int? bestDistance;
+    for (final key in _pdfPageCache.keys) {
+      if (key.source != source || key.page != page || key.invert != invert) {
+        continue;
+      }
+      if (preferredBucket == null) {
+        bestKey = key;
+      } else {
+        final distance = (key.bucket - preferredBucket).abs();
+        if (bestDistance == null || distance < bestDistance) {
+          bestDistance = distance;
+          bestKey = key;
+        }
+      }
+    }
+    if (bestKey == null) return null;
+    final entry = _pdfPageCache.remove(bestKey);
+    if (entry == null) return null;
+    _pdfPageCache[bestKey] = entry;
+    return entry.image.clone();
+  }
+
+  void putCachedPdfPage(
+    String source,
+    int page,
+    int bucket,
+    bool invert,
+    ui.Image image,
+  ) {
+    if (_disposed) return;
+    final key = (source: source, page: page, bucket: bucket, invert: invert);
+    final existing = _pdfPageCache.remove(key);
+    if (existing != null) {
+      _pdfCacheBytes -= existing.bytes;
+      existing.image.dispose();
+    }
+    final bytes = max(1, image.width * image.height * 4);
+    if (bytes > _maxPdfCacheBytes) return;
+    _pdfPageCache[key] = (image: image.clone(), bytes: bytes);
+    _pdfCacheBytes += bytes;
+    while (_pdfCacheBytes > _maxPdfCacheBytes && _pdfPageCache.isNotEmpty) {
+      final oldestKey = _pdfPageCache.keys.first;
+      final oldest = _pdfPageCache.remove(oldestKey);
+      if (oldest != null) {
+        _pdfCacheBytes -= oldest.bytes;
+        oldest.image.dispose();
+      }
+    }
+  }
 
   Future<void> removeUnusedSources(DocumentPage page) async {
     final sources = page.sources;
@@ -24,6 +174,8 @@ class AssetService() {
       ..._images.keys,
       ..._dataCache.keys,
       ..._pdfs.keys,
+      ..._pdfPageCache.keys.map((k) => k.source),
+      ..._scaledImageCache.keys.map((k) => k.path),
     }.difference(sources);
     await Future.wait(unused.map(invalidate));
   }
@@ -51,6 +203,131 @@ class AssetService() {
     // Invalidation/disposal owns the cached image, including pending loads.
     if (_disposed || !identical(_images[path], future)) return null;
     return image?.clone();
+  }
+
+  ui.Image? getAnyCachedScaledImage(String path) {
+    if (_disposed) return null;
+    _ScaledImageKey? bestKey;
+    for (final key in _scaledImageCache.keys) {
+      if (key.path == path) {
+        bestKey = key;
+      }
+    }
+    if (bestKey == null) return null;
+    final entry = _scaledImageCache.remove(bestKey);
+    if (entry == null) return null;
+    _scaledImageCache[bestKey] = entry;
+    return entry.image.clone();
+  }
+
+  Future<ui.Image?> getImageForScale(
+    String path,
+    NoteData document, {
+    required int bucket,
+    required double originalWidth,
+    required double originalHeight,
+  }) async {
+    if (_disposed) return null;
+    final isSvg = path.startsWith('data:')
+        ? Uri.tryParse(path)?.data?.isMimeType('image/svg+xml') ?? false
+        : path.toLowerCase().endsWith('.svg');
+    final maxOrig = max(originalWidth.abs(), originalHeight.abs());
+    if (isSvg || maxOrig <= 0 || bucket >= maxOrig) {
+      return getImage(path, document);
+    }
+
+    final key = (path: path, bucket: bucket);
+    final cached = _scaledImageCache.remove(key);
+    if (cached != null) {
+      _scaledImageCache[key] = cached;
+      return cached.image.clone();
+    }
+
+    var pending = _pendingScaledImages[key];
+    if (pending == null) {
+      late final Future<ui.Image?> loading;
+      loading = _importScaledImage(
+        path,
+        document,
+        bucket: bucket,
+        originalWidth: originalWidth.abs(),
+        originalHeight: originalHeight.abs(),
+      ).then(
+        (decoded) {
+          if (identical(_pendingScaledImages[key], loading)) {
+            _pendingScaledImages.remove(key);
+          }
+          if (decoded != null && !_disposed) {
+            _putScaledImage(key, decoded);
+          }
+          return decoded;
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (identical(_pendingScaledImages[key], loading)) {
+            _pendingScaledImages.remove(key);
+          }
+          Error.throwWithStackTrace(error, stackTrace);
+        },
+      );
+      _pendingScaledImages[key] = pending = loading;
+    }
+
+    final decoded = await pending;
+    if (_disposed || decoded == null) return null;
+    final stored = _scaledImageCache[key];
+    if (stored != null) {
+      return stored.image.clone();
+    }
+    return decoded;
+  }
+
+  void _putScaledImage(_ScaledImageKey key, ui.Image image) {
+    final existing = _scaledImageCache.remove(key);
+    if (existing != null) {
+      _scaledImageCacheBytes -= existing.bytes;
+      existing.image.dispose();
+    }
+    final bytes = max(1, image.width * image.height * 4);
+    if (bytes > _maxScaledImageCacheBytes) {
+      image.dispose();
+      return;
+    }
+    _scaledImageCache[key] = (image: image, bytes: bytes);
+    _scaledImageCacheBytes += bytes;
+    while (_scaledImageCacheBytes > _maxScaledImageCacheBytes &&
+        _scaledImageCache.isNotEmpty) {
+      final oldestKey = _scaledImageCache.keys.first;
+      final oldest = _scaledImageCache.remove(oldestKey);
+      if (oldest != null) {
+        _scaledImageCacheBytes -= oldest.bytes;
+        oldest.image.dispose();
+      }
+    }
+  }
+
+  Future<ui.Image?> _importScaledImage(
+    String path,
+    NoteData document, {
+    required int bucket,
+    required double originalWidth,
+    required double originalHeight,
+  }) async {
+    final data = await computeDataFromSource(path, document);
+    if (data == null) return null;
+    final ratio = bucket / max(originalWidth, originalHeight);
+    final targetWidth = max(1, (originalWidth * ratio).round());
+    final targetHeight = max(1, (originalHeight * ratio).round());
+    final codec = await ui.instantiateImageCodec(
+      data,
+      targetWidth: targetWidth,
+      targetHeight: targetHeight,
+    );
+    try {
+      final frameInfo = await codec.getNextFrame();
+      return frameInfo.image;
+    } finally {
+      codec.dispose();
+    }
   }
 
   Future<ui.Image?> _importImage(String path, NoteData document) async {
@@ -88,6 +365,17 @@ class AssetService() {
   }
 
   Future<void> invalidateImage(String path) async {
+    final scaledKeys = _scaledImageCache.keys
+        .where((k) => k.path == path)
+        .toList();
+    for (final key in scaledKeys) {
+      final entry = _scaledImageCache.remove(key);
+      if (entry != null) {
+        _scaledImageCacheBytes -= entry.bytes;
+        entry.image.dispose();
+      }
+    }
+    _pendingScaledImages.removeWhere((k, _) => k.path == path);
     try {
       final imageFuture = _images.remove(path);
       if (imageFuture != null) {
@@ -161,7 +449,19 @@ class AssetService() {
     return PdfDocument.openData(data);
   }
 
+  void _clearCachedPdfPagesForSource(String source) {
+    final keys = _pdfPageCache.keys.where((k) => k.source == source).toList();
+    for (final key in keys) {
+      final entry = _pdfPageCache.remove(key);
+      if (entry != null) {
+        _pdfCacheBytes -= entry.bytes;
+        entry.image.dispose();
+      }
+    }
+  }
+
   Future<void> invalidatePdfDocument(String source) async {
+    _clearCachedPdfPagesForSource(source);
     final pdf = await _pdfs.remove(source);
     await pdf?.dispose();
   }
@@ -173,6 +473,19 @@ class AssetService() {
 
   Future<void> dispose() async {
     _disposed = true;
+    for (final entry in _pdfPageCache.values) {
+      entry.image.dispose();
+    }
+    _pdfPageCache.clear();
+    _pdfCacheBytes = 0;
+
+    for (final entry in _scaledImageCache.values) {
+      entry.image.dispose();
+    }
+    _scaledImageCache.clear();
+    _scaledImageCacheBytes = 0;
+    _pendingScaledImages.clear();
+
     final imageFutures = _images.values.toList();
     _images.clear();
     _dataCache.clear();

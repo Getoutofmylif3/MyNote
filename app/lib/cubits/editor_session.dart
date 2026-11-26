@@ -113,6 +113,8 @@ class EditorSessionCubit({
     if (index != null && index >= 0 && index < info.tools.length) {
       return index;
     }
+    final penIndex = info.tools.indexWhere((tool) => tool is PenTool);
+    if (penIndex >= 0) return penIndex;
     return 0;
   }
 

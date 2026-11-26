@@ -15,7 +15,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "dev.linwood.butterfly"
+    namespace = "com.minhnhu.butterfly"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -37,18 +37,19 @@ android {
     productFlavors {
         create("production") {
             dimension = "default"
+            isDefault = true
             applicationIdSuffix = ""
-            manifestPlaceholders["appName"] = "Butterfly"
+            manifestPlaceholders["appName"] = "MyNote"
         }
         create("development") {
             dimension = "default"
             applicationIdSuffix = ""
-            manifestPlaceholders["appName"] = "Butterfly Nightly"
+            manifestPlaceholders["appName"] = "MyNote Dev"
         }
         create("nightly") {
             dimension = "default"
             applicationIdSuffix = ".nightly"
-            manifestPlaceholders["appName"] = "Butterfly Nightly"
+            manifestPlaceholders["appName"] = "MyNote Nightly"
         }
     }
 
@@ -59,7 +60,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.linwood.butterfly"
+        applicationId = "com.minhnhu.butterfly"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -72,7 +73,9 @@ android {
         create("release") {
             keyAlias = keystoreProperties["keyAlias"] as String?
             keyPassword = keystoreProperties["keyPassword"] as String?
-            storeFile = keystoreProperties["storeFile"]?.let { file(it) }
+            storeFile = keystoreProperties["storeFile"]?.toString()?.let { path ->
+                file(path).takeIf { it.exists() } ?: rootProject.file(path)
+            }
             storePassword = keystoreProperties["storePassword"] as String?
         }
     }

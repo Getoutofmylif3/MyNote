@@ -34,7 +34,6 @@ import 'package:path/path.dart' as p;
 import '../api/save.dart';
 import '../cubits/settings.dart';
 import '../dialogs/export/batch.dart';
-import '../dialogs/import/pages.dart';
 import '../helpers/element.dart';
 import '../helpers/rect.dart';
 import 'onenote.dart';
@@ -125,8 +124,9 @@ class ImportResult {
       elements,
       assets: importAssets,
     );
-    if (imported.isNotEmpty) {
+    if (imported.isNotEmpty || areas.isNotEmpty) {
       page = page.copyWith(
+        areas: [...page.areas, ...areas],
         layers: [
           DocumentLayer(
             content: [...page.content, ...imported],
@@ -135,6 +135,12 @@ class ImportResult {
         ],
       );
       document = document.setPage(page).$1;
+    }
+    if (exportPresets.isNotEmpty) {
+      final info = document.getInfo() ?? DocumentDefaults.createInfo();
+      document = document.setInfo(
+        info.copyWith(exportPresets: [...info.exportPresets, ...exportPresets]),
+      );
     }
     for (final (name, page) in pages) {
       final layers = <DocumentLayer>[];
@@ -685,7 +691,7 @@ class ImportService(
           (e) => e.copyWith(position: e.position + offset.toPoint()),
         ),
       );
-      y += bounds?.height ?? 0;
+      y += (bounds?.height ?? 0) + _pdfPageVerticalSpacing;
     }
     return ImportResult(
       service: this,
@@ -1147,6 +1153,8 @@ class ImportService(
     return null;
   }
 
+  static const double _pdfPageVerticalSpacing = 24.0;
+
   @useResult
   Future<ImportResult?> importPdf(
     Uint8List bytes,
@@ -1157,88 +1165,67 @@ class ImportService(
   }) async {
     LoadingDialogHandler? dialog;
     PdfDocument? pdfDocument;
-    final images = <ui.Image>[];
     try {
       if (!context.mounted) return null;
       dialog = showLoadingDialog(context);
-      final firstPos = position ?? Offset.zero;
       final localizations = AppLocalizations.of(context);
       pdfDocument = await PdfDocument.openData(bytes);
       final elements = pdfDocument.pages;
       if (!context.mounted) return null;
-      List<int> pages = .generate(elements.length, (index) => index);
-      bool spreadToPages = getSettingsCubit().state.spreadPages,
-          createAreas = true,
-          createExportPreset = true,
-          invert = false;
-      var importScale = 1.0;
-      SRGBColor background = BasicColors.whiteTransparent;
-      if (advanced) {
-        for (int i = 0; i < elements.length; i++) {
-          final raster = elements[i];
-          dialog?.setProgress(i / elements.length);
-          // Selection only needs thumbnails, not full-resolution page images.
-          final scale = min(1.0, 512 / max(raster.width, raster.height));
-          final width = max(1, (raster.width * scale).round());
-          final height = max(1, (raster.height * scale).round());
-          final pdfImage = await raster.render(
-            width: width,
-            height: height,
-            fullWidth: width.toDouble(),
-            fullHeight: height.toDouble(),
-          );
-          if (pdfImage == null) {
-            throw StateError('Failed to render PDF page ${i + 1}');
-          }
-          try {
-            images.add(await pdfImage.createImage());
-          } finally {
-            pdfImage.dispose();
-          }
-          if (!context.mounted) return null;
-        }
-        dialog?.close();
-        dialog = null;
-        final callback = await showDialog<PageDialogCallback>(
-          context: context,
-          builder: (context) => ImportPagesDialog(pages: images, name: name),
+
+      final currentState = _getState();
+      Offset firstPos;
+      var shouldTeleportToStart = false;
+      if (position != null) {
+        firstPos = position;
+      } else if (currentState == null ||
+          (currentState.page.content.isEmpty &&
+              currentState.page.areas.isEmpty)) {
+        firstPos = Offset.zero;
+        shouldTeleportToStart = true;
+      } else {
+        final existingBounds = [
+          ...currentState.page.content
+              .map(Renderer.fromInstance)
+              .map((e) => e.rect)
+              .nonNulls,
+          ...currentState.page.areas.map((e) => e.rect),
+        ].fold<Rect?>(
+          null,
+          (rect, next) => rect?.expandToInclude(next) ?? next,
         );
-        if (callback == null || !context.mounted) return null;
-        pages = callback.pages;
-        spreadToPages = callback.spreadToPages;
-        createAreas = callback.createAreas;
-        createExportPreset = callback.createExportPreset;
-        invert = callback.invert;
-        background = callback.background;
-        name = callback.name;
-        importScale = callback.scale;
+        firstPos = existingBounds != null
+            ? Offset(existingBounds.left, existingBounds.bottom + 48.0)
+            : Offset.zero;
       }
+
+      // Automatically lay out all pages vertically on the infinite canvas
+      final pages = List<int>.generate(elements.length, (index) => index);
+      const createExportPreset = true;
+      const invert = false;
+      const importScale = 1.0;
+      const SRGBColor background = BasicColors.whiteTransparent;
+
       String getPageName(int index) {
         if (name?.isEmpty ?? true) return localizations.pageIndex(index + 1);
         return '$name ${index + 1}';
       }
 
-      dialog ??= showLoadingDialog(context);
       final selectedElements = <PdfElement>[];
       final areas = <Area>[];
-      final documentPages = <(String?, DocumentPage)>[];
       final exportPresetAreas = <AreaPreset>[];
       var y = firstPos.dy;
-      var current = 0;
-      final state = bloc?.state;
-      final backgrounds = state is DocumentLoadSuccess
-          ? state.page.backgrounds
-          : (document.getPage()?.backgrounds ?? const <Background>[]);
-      final pdfSource = spreadToPages
-          ? document.importPdf(bytes).$2
-          : '$kAssetScheme://${createUniqueId()}';
+      final targetPageName =
+          currentState?.pageName ?? document.getPages(true).firstOrNull ?? '';
+      final pdfSource = '$kAssetScheme://${createUniqueId()}';
 
       for (var i = 0; i < pages.length; i++) {
-        var raster = elements[pages[i]];
+        final raster = elements[pages[i]];
         try {
-          await Future.delayed(const Duration(milliseconds: 1));
-          dialog?.setProgress(current / pages.length);
-          current++;
+          if (i > 0 && i % 25 == 0) {
+            await Future<void>.delayed(Duration.zero);
+            dialog?.setProgress(i / pages.length);
+          }
           final height = pdfPointsToCanvasUnits(raster.height) * importScale;
           final width = pdfPointsToCanvasUnits(raster.width) * importScale;
           final pageName = getPageName(i);
@@ -1257,34 +1244,15 @@ class ImportService(
             position: Point(firstPos.dx, y),
             name: pageName,
           );
-          if (spreadToPages) {
-            documentPages.add((
-              pageName,
-              DocumentPage(
-                layers: [
-                  DocumentLayer(content: [element], id: createUniqueId()),
-                ],
-                areas: [if (createAreas) area],
-                backgrounds: backgrounds,
-              ),
-            ));
-            exportPresetAreas.add(
-              AreaPreset(name: createAreas ? pageName : '', page: pageName),
-            );
-          } else {
-            selectedElements.add(element);
-            areas.add(area);
-            exportPresetAreas.add(
-              AreaPreset(
-                name: pageName,
-                page:
-                    (state as DocumentLoadSuccess?)?.pageName ??
-                    document.getPages(true).firstOrNull ??
-                    '',
-              ),
-            );
-            y += height;
-          }
+          selectedElements.add(element);
+          areas.add(area);
+          exportPresetAreas.add(
+            AreaPreset(
+              name: pageName,
+              page: targetPageName,
+            ),
+          );
+          y += height + _pdfPageVerticalSpacing;
         } catch (e) {
           showDialog(
             context: context,
@@ -1294,13 +1262,17 @@ class ImportService(
         }
       }
       dialog?.close();
+      dialog = null;
+      if (shouldTeleportToStart) {
+        editorController?.transformCubit.teleport(firstPos);
+      }
       return ImportResult(
         service: this,
         document: document,
         elements: selectedElements,
-        pages: documentPages,
-        areas: spreadToPages ? [] : areas,
-        choosePosition: position == null,
+        pages: const [],
+        areas: areas,
+        choosePosition: false,
         assets: {pdfSource: bytes},
         exportPresets: [
           if (exportPresetAreas.isNotEmpty && createExportPreset)
@@ -1321,9 +1293,6 @@ class ImportService(
       );
     } finally {
       dialog?.close();
-      for (final image in images) {
-        image.dispose();
-      }
       await pdfDocument?.dispose();
     }
     return null;

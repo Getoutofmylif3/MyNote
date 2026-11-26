@@ -1,8 +1,10 @@
 part of '../renderer.dart';
 
 class ImageRenderer extends Renderer<ImageElement> {
-  final AsyncResource<ui.Image> _image;
-  ui.Image? get image => _image.value;
+  final AsyncResource<({ui.Image image, int? bucket, double? scale})> _image;
+  ui.Image? get image => _image.value?.image;
+  int? get _renderedBucket => _image.value?.bucket;
+  double? get _renderedScale => _image.value?.scale;
   bool get ownsImage => _image.ownsValue;
 
   ImageRenderer(
@@ -10,9 +12,13 @@ class ImageRenderer extends Renderer<ImageElement> {
     super.layer,
     ui.Image? image,
     bool ownsImage = true,
+    int? renderedBucket,
+    double? renderedScale,
   ]) : _image = AsyncResource(
-         disposeValue: (image) => image.dispose(),
-         value: image,
+         disposeValue: (value) => value.image.dispose(),
+         value: image == null
+             ? null
+             : (image: image, bucket: renderedBucket, scale: renderedScale),
          ownsValue: ownsImage,
        );
 
@@ -82,25 +88,38 @@ class ImageRenderer extends Renderer<ImageElement> {
     ColorScheme? colorScheme,
     bool foreground = false,
   ]) {
-    if (image == null) {
+    final loadedImage = image;
+    if (loadedImage == null) {
       // Render placeholder
       final paint = Paint()
-        ..color = Colors.grey
+        ..color = Colors.grey.shade200
         ..style = PaintingStyle.fill;
       canvas.drawRect(rect, paint);
       return;
     }
-    var paint = Paint()
-      ..filterQuality = FilterQuality.medium
-      ..isAntiAlias = true;
+    final currentScale = transform.size * transform.pixelRatio;
+    final isFastZoom =
+        transform.friction != null ||
+        (_renderedScale != null &&
+            _renderedScale! > 0 &&
+            (_renderedScale! - currentScale).abs() > _renderedScale! * 0.15);
+    final paint = Paint()
+      ..filterQuality =
+          isFastZoom ? FilterQuality.low : FilterQuality.medium
+      ..isAntiAlias = !isFastZoom;
 
     final signedSize = _signedSize;
     canvas.save();
     canvas.translate(element.position.x, element.position.y);
     canvas.scale(signedSize.dx < 0 ? -1 : 1, signedSize.dy < 0 ? -1 : 1);
     canvas.drawImageRect(
-      image!,
-      Rect.fromLTWH(0, 0, element.width, element.height),
+      loadedImage,
+      Rect.fromLTWH(
+        0,
+        0,
+        loadedImage.width.toDouble(),
+        loadedImage.height.toDouble(),
+      ),
       Rect.fromLTWH(0, 0, signedSize.dx.abs(), signedSize.dy.abs()),
       paint,
     );
@@ -141,20 +160,73 @@ class ImageRenderer extends Renderer<ImageElement> {
         );
   }
 
+  Future<void> _loadScaledImage(
+    EditorController editorController,
+    DocumentLoaded blocState,
+    CameraTransform renderTransform,
+  ) async {
+    final isZooming =
+        editorController.rendererCubit.isZoomInteracting ||
+        renderTransform.friction != null;
+    if (isZooming && image != null) return;
+
+    final scale = renderTransform.size * renderTransform.pixelRatio;
+    final renderRect = rect;
+    final maxSide = max(renderRect.width.abs(), renderRect.height.abs());
+    final effectiveScale = isZooming ? scale * 0.5 : scale;
+    final desiredBucket = AssetService.quantizeImageDimension(
+      maxSide > 0 ? maxSide * effectiveScale : 1024,
+      lowRes: isZooming,
+    );
+    if (image != null && _renderedBucket == desiredBucket) return;
+
+    if (image == null) {
+      final cachedPreview = blocState.assetService.getAnyCachedScaledImage(
+        element.source,
+      );
+      if (cachedPreview != null) {
+        await _image.load(
+          (_) async => (image: cachedPreview, bucket: -1, scale: 0.0),
+        );
+        editorController.rendererCubit.refreshRepaint();
+        if (isZooming) return;
+      }
+    }
+
+    try {
+      await _image.load((task) async {
+        final loaded = await blocState.assetService.getImageForScale(
+          element.source,
+          blocState.data,
+          bucket: desiredBucket,
+          originalWidth: element.width,
+          originalHeight: element.height,
+        );
+        if (loaded == null || task.isCanceled) {
+          loaded?.dispose();
+          return null;
+        }
+        return (image: loaded, bucket: desiredBucket, scale: scale);
+      });
+      editorController.rendererCubit.refreshRepaint();
+    } catch (_) {}
+  }
+
   @override
   Future<void> onVisible(
     EditorController editorController,
     DocumentLoaded blocState,
     CameraTransform renderTransform,
     ui.Size size,
-  ) async {
-    if (image != null) return;
-    try {
-      await _image.load(
-        (_) => blocState.assetService.getImage(element.source, blocState.data),
-      );
-    } catch (_) {}
-  }
+  ) => _loadScaledImage(editorController, blocState, renderTransform);
+
+  @override
+  Future<void> updateView(
+    EditorController editorController,
+    DocumentLoaded blocState,
+    CameraTransform renderTransform,
+    ui.Size size,
+  ) => _loadScaledImage(editorController, blocState, renderTransform);
 
   @override
   void onHidden(
@@ -192,6 +264,8 @@ class ImageRenderer extends Renderer<ImageElement> {
       layer,
       image,
       false,
+      _renderedBucket,
+      _renderedScale,
     );
   }
 
@@ -208,17 +282,26 @@ class ImageRenderer extends Renderer<ImageElement> {
     ) async {
       final asset = Uri.tryParse(element.source);
       if (asset == null ||
-          (!asset.isScheme('file') && asset.scheme.isNotEmpty) ||
-          image == null) {
+          (!asset.isScheme('file') && asset.scheme.isNotEmpty)) {
         return;
       }
-      final imgImage = await convertFlutterUiToImage(image!);
-      var cmd = img.Command()..image(imgImage);
-      update(cmd);
-      cmd.encodePng();
-      final converted = await cmd.getBytesThread();
-      if (converted == null) return;
-      bloc.add(AssetUpdated(asset.path, converted));
+      final docState = bloc.state;
+      final fullImage = docState is DocumentLoaded
+          ? await docState.assetService.getImage(element.source, docState.data)
+          : null;
+      final sourceImage = fullImage ?? image;
+      if (sourceImage == null) return;
+      try {
+        final imgImage = await convertFlutterUiToImage(sourceImage);
+        var cmd = img.Command()..image(imgImage);
+        update(cmd);
+        cmd.encodePng();
+        final converted = await cmd.getBytesThread();
+        if (converted == null) return;
+        bloc.add(AssetUpdated(asset.path, converted));
+      } finally {
+        fullImage?.dispose();
+      }
     }
 
     return {

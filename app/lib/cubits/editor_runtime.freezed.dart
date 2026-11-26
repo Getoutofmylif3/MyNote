@@ -433,7 +433,7 @@ as HideState,
 
 
 class _EditorInputState implements EditorInputState {
-  const _EditorInputState({this.lastPosition,  List<int> pointers = const [], this.buttons, this.penDetected = false, this.sessionPenOnlyInput = false, this.hideUi = HideState.visible}): _pointers = pointers;
+  const _EditorInputState({this.lastPosition,  List<int> pointers = const [], this.buttons, this.penDetected = false, this.sessionPenOnlyInput = true, this.hideUi = HideState.visible}): _pointers = pointers;
   
 
 @override final  ui.Offset? lastPosition;

@@ -259,8 +259,14 @@ class ViewPainter extends CustomPainter {
     }
     final belowLayerImage = cameraViewport.belowLayerImage;
     final bakedRect = cameraViewport.toRect();
-    // Cached rasters need interpolation when rotated or rescaled on screen.
-    final imagePaint = Paint()..filterQuality = FilterQuality.medium;
+    // Use fast bilinear filtering while actively zooming/sliding, medium at rest.
+    final isActivelyScaling =
+        transform.friction != null ||
+        (cameraViewport.scale - transform.size).abs() >
+            cameraViewport.scale * 0.02;
+    final imagePaint = Paint()
+      ..filterQuality =
+          isActivelyScaling ? FilterQuality.low : FilterQuality.medium;
     if (renderBakedLayers && belowLayerImage != null) {
       canvas.drawImageRect(
         belowLayerImage,

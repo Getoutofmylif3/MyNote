@@ -132,7 +132,7 @@ Future<void> showImportAssetWizard(
       if (result != true) return;
       return importAsset(AssetFileType.svg, utf8.encode(controller.text));
     case .pdf:
-      return importWithDialog([AssetFileType.pdf]);
+      return importWithDialog([AssetFileType.pdf], multiple: true);
     case .document:
       return importWithDialog([
         AssetFileType.note,
