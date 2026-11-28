@@ -27,7 +27,7 @@ class MarkdownTableData {
 List<MarkdownTableData> parseMarkdownTables(String source) {
   final nodes = md.Document(
     extensionSet: md.ExtensionSet.gitHubWeb,
-    inlineSyntaxes: [md.LineBreakSyntax(), MathInlineSyntax()],
+    inlineSyntaxes: [md.LineBreakSyntax()],
     withDefaultBlockSyntaxes: true,
     withDefaultInlineSyntaxes: true,
     encodeHtml: true,
@@ -90,7 +90,7 @@ class MarkdownRenderer extends GenericTextRenderer<MarkdownElement> {
 
   List<md.Node> _parse() => md.Document(
     extensionSet: md.ExtensionSet.gitHubWeb,
-    inlineSyntaxes: [md.LineBreakSyntax(), MathInlineSyntax()],
+    inlineSyntaxes: [md.LineBreakSyntax()],
     withDefaultBlockSyntaxes: true,
     withDefaultInlineSyntaxes: true,
     encodeHtml: true,

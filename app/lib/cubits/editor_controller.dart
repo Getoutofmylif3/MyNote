@@ -4,14 +4,9 @@ import 'package:butterfly/cubits/editor_runtime.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/transform.dart';
 import 'package:butterfly_api/butterfly_api.dart';
-import 'package:butterfly/renderers/cursors/user.dart';
 import 'package:butterfly/renderers/renderer.dart';
-import 'package:butterfly/services/network.dart';
-import 'package:butterfly/services/logger.dart';
 import 'package:butterfly/visualizer/tool.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/widgets.dart';
-import 'package:networker/networker.dart';
 
 import '../embed/embedding.dart';
 import '../handlers/handler.dart';
@@ -41,13 +36,11 @@ class EditorController(
   final TransformCubit transformCubit,
   CameraViewport viewport, {
   Embedding? embedding,
-  var NetworkingService? _networkingService,
   final EditorSessionCubit? editorSessionCubit,
   String? initialDirectory,
   bool absolute = false,
 }) implements EditorRuntimeContext {
   final FocusNode focusNode = .new();
-  NetworkingService get networkingService => _networkingService ??= .new();
   @override
   final RendererCubit rendererCubit = .new(
     settingsCubit,
@@ -76,7 +69,7 @@ class EditorController(
     initial: EditorViewState(
       locks: editorSessionCubit?.state.locks ?? const PersistentLockState(),
       navigatorEnabled: editorSessionCubit?.state.navigator.enabled ?? false,
-      navigatorPage: editorSessionCubit?.navigatorPage ?? .waypoints,
+      navigatorPage: editorSessionCubit?.navigatorPage ?? .pages,
       areaNavigatorCreate:
           editorSessionCubit?.state.areaNavigator.create ?? true,
       areaNavigatorExact: editorSessionCubit?.state.areaNavigator.exact ?? true,
@@ -93,7 +86,6 @@ class EditorController(
 
   WeakReference<DocumentBloc>? _documentBloc;
   var _closed = false;
-  var _networkingUpdateGeneration = 0;
 
   bool get isClosed => _closed;
 
@@ -129,97 +121,6 @@ class EditorController(
         ? editorSessionCubit?.resolveToolIndex(blocState.info)
         : toolCubit.state.index;
     await toolCubit.changeTool(this, bloc, index: index ?? 0, allowBake: false);
-    networkingService.setup(bloc);
-  }
-
-  Future<void> updateNetworkingState(
-    DocumentBloc bloc, [
-    Map<Channel?, NetworkingUser>? current,
-  ]) async {
-    final generation = ++_networkingUpdateGeneration;
-    talker.verbose('Updating networking state');
-    final blocState = bloc.state;
-    if (blocState is! DocumentLoadSuccess) return;
-    final collaboration = networkingService.settings;
-    final users = (current ?? networkingService.users).entries
-        .where(
-          (entry) =>
-              entry.value.pageName == null ||
-              entry.value.pageName == blocState.pageName,
-        )
-        .toList();
-    final usersByChannel = {for (final entry in users) entry.key: entry.value};
-    final activeForegroundElements = <PadElement>{};
-    if (collaboration.showTemporary) {
-      activeForegroundElements.addAll(
-        users.expand((entry) => entry.value.foreground ?? const <PadElement>[]),
-      );
-    }
-
-    final foregrounds = toolCubit.state.networkingForegrounds.toList();
-    final removed = <Renderer>[];
-    foregrounds.removeWhere((renderer) {
-      bool shouldRemove;
-      if (renderer is UserCursor) {
-        final activeUser = usersByChannel[renderer.userId];
-        shouldRemove =
-            !collaboration.showCursor ||
-            activeUser == null ||
-            activeUser != renderer.element;
-      } else {
-        shouldRemove = !activeForegroundElements.contains(renderer.element);
-      }
-      if (shouldRemove) {
-        removed.add(renderer);
-      }
-      return shouldRemove;
-    });
-
-    final existingElements = foregrounds.map((e) => e.element).toSet();
-    final added = <Renderer>[];
-    if (collaboration.showTemporary) {
-      added.addAll(
-        activeForegroundElements
-            .where((element) => !existingElements.contains(element))
-            .map((element) => Renderer.fromInstance(element)),
-      );
-    }
-    if (collaboration.showCursor) {
-      added.addAll(
-        users
-            .where(
-              (entry) =>
-                  foregrounds.whereType<UserCursor>().firstWhereOrNull(
-                    (cursor) =>
-                        cursor.userId == entry.key &&
-                        cursor.element == entry.value,
-                  ) ==
-                  null,
-            )
-            .map((entry) => UserCursor(entry.value, entry.key)),
-      );
-    }
-    await Future.wait(
-      added.map(
-        (e) async => await e.setup(
-          transformCubit,
-          blocState.data,
-          blocState.assetService,
-          blocState.page,
-        ),
-      ),
-    );
-    if (_closed || generation != _networkingUpdateGeneration) {
-      for (final renderer in added) {
-        renderer.dispose();
-      }
-      return;
-    }
-    for (final renderer in removed) {
-      renderer.dispose();
-    }
-    foregrounds.addAll(added);
-    toolCubit.setForegrounds(networkingForegrounds: foregrounds);
   }
 
   Future<void> close() async {
@@ -237,9 +138,6 @@ class EditorController(
     await saveCubit.close();
     await viewCubit.close();
     focusNode.dispose();
-    if (!networkingService.isClosed) {
-      await networkingService.close();
-    }
   }
 
   /// If addedElements is null, the viewport gets unbaked
@@ -277,6 +175,7 @@ class EditorController(
     final blocState = bloc.state;
     if (blocState is! DocumentLoadSuccess) return;
     toolCubit.state.handler.onDocumentUpdated(blocState, oldState);
+    toolCubit.state.temporaryHandler?.onDocumentUpdated(blocState, oldState);
 
     final addsCombinedHighlight = addedElements.any(
       (renderer) =>
@@ -362,10 +261,9 @@ class EditorController(
   }
 
   void _scheduleAutosave(DocumentBloc bloc) {
-    if (saveCubit.hasAutosave(networkingService)) {
+    if (saveCubit.hasAutosave()) {
       saveCubit.save(
         bloc,
-        networkingService,
         isAutosave: true,
         editorSessionCubit: editorSessionCubit,
       );

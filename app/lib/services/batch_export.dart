@@ -483,6 +483,7 @@ Future<ExportOutput> _buildPdf(
   List<ExportItem> items,
   void Function(double)? onProgress,
 ) async {
+  await ensurePdfrxInitialized();
   final pdf = await PdfDocument.createNew(
     sourceName: '${sanitizeExportFileName(source.documentName)}.pdf',
   );

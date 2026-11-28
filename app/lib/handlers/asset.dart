@@ -78,15 +78,8 @@ Future<void> showImportAssetWizard(
         AssetFileType.oneNote,
         AssetFileType.oneNotePackage,
       ]);
-    case .image:
+    case .image || .camera:
       return importWithDialog([AssetFileType.image], multiple: true);
-    case .camera:
-      final content = await showDialog<Uint8List>(
-        context: context,
-        builder: (context) => const CameraDialog(),
-      );
-      if (content == null) return;
-      return importAsset(AssetFileType.image, content);
     case .svg:
       return importWithDialog([AssetFileType.svg]);
     case .svgText:

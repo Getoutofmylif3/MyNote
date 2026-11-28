@@ -52,12 +52,17 @@ class NewAction extends Action<NewIntent> {
       );
       return;
     }
-    final templateSystem = context
-        .read<ButterflyFileSystem>()
-        .buildDefaultTemplateSystem();
-    final template = await templateSystem.getDefaultFile(
-      templateSystem.storage?.defaults['template'] ?? settings.defaultTemplate,
-    );
+    NoteData? template;
+    try {
+      final templateSystem = context
+          .read<ButterflyFileSystem>()
+          .buildDefaultTemplateSystem();
+      template = await templateSystem.getDefaultFile(
+        templateSystem.storage?.defaults['template'] ??
+            settings.defaultTemplate,
+      );
+    } catch (_) {}
+    if (!context.mounted) return;
     await openNewDocument(context, true, template: template, autoSave: false);
   }
 }
@@ -97,7 +102,6 @@ Future<void> openNewDocument(
     if (metadata != null) {
       directory = metadata.directory;
       final storage = settings.getRemote(targetRemote);
-      document = addConnectionPasswordToNoteData(storage, document);
       if (shouldAutoSave) {
         final fileSystem = context
             .read<ButterflyFileSystem>()

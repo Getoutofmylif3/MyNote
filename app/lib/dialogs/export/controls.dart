@@ -114,41 +114,11 @@ class _ExportDialogHeader extends StatelessWidget {
       title: Text(l.export),
       leading: const PhosphorIcon(PhosphorIconsLight.export),
       actions: [
-        if (MediaQuery.sizeOf(context).width >= 650) ...[
+        if (onPin != null)
           IconButton(
-            tooltip: l.help,
-            icon: const PhosphorIcon(PhosphorIconsLight.sealQuestion),
-            onPressed: () => openHelp(['exporting']),
-          ),
-          if (onPin != null)
-            IconButton(
-              tooltip: l.pin,
-              icon: const PhosphorIcon(PhosphorIconsLight.pushPin),
-              onPressed: onPin,
-            ),
-        ] else
-          MenuAnchor(
-            menuChildren: [
-              MenuItemButton(
-                leadingIcon: const PhosphorIcon(
-                  PhosphorIconsLight.sealQuestion,
-                ),
-                onPressed: () => openHelp(['exporting']),
-                child: Text(l.help),
-              ),
-              if (onPin != null)
-                MenuItemButton(
-                  leadingIcon: const PhosphorIcon(PhosphorIconsLight.pushPin),
-                  onPressed: onPin,
-                  child: Text(l.pin),
-                ),
-            ],
-            builder: (context, controller, child) => IconButton(
-              tooltip: l.moreOptions,
-              icon: const PhosphorIcon(PhosphorIconsLight.dotsThreeVertical),
-              onPressed: () =>
-                  controller.isOpen ? controller.close() : controller.open(),
-            ),
+            tooltip: l.pin,
+            icon: const PhosphorIcon(PhosphorIconsLight.pushPin),
+            onPressed: onPin,
           ),
         MenuAnchor(
           menuChildren: [

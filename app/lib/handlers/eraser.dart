@@ -96,15 +96,34 @@ class _EraserGesture {
 }
 
 class EraserHandler extends Handler<EraserTool> {
+  bool _isErasing = false;
   bool _submittedPathErase = false;
   _EraserGesture _gesture = _EraserGesture();
   bool _disposed = false;
   Offset? _currentPos;
   final Map<String, List<PadElement>> _pendingChanges = {};
+  final Map<String, List<Renderer>> _pendingFragmentRenderers = {};
   final Set<String> _erased = {};
   DocumentBloc? _bloc;
 
   EraserHandler(super.data);
+
+  bool get isErasing => _isErasing || _submittedPathErase;
+
+  /// Live eraser cursor & stroke-mode cut fragments repainted directly by
+  /// ForegroundPainter via ChangeNotifier with zero Bloc emits or widget rebuilds.
+  List<Renderer> get liveForegroundRenderers => [
+    if (_currentPos != null)
+      EraserCursor(ToolCursorData(EraserInfo.fromEraser(data), _currentPos!)),
+    if (data.mode == .stroke)
+      for (final list in _pendingFragmentRenderers.values) ...list,
+  ];
+
+  void _notifyLiveForegrounds(EventContext context) {
+    try {
+      context.getEditorController().toolCubit.notifyForegroundRepaint();
+    } catch (_) {}
+  }
 
   @override
   Future<void> onPointerDown(
@@ -114,8 +133,9 @@ class EraserHandler extends Handler<EraserTool> {
     super.onPointerDown(event, context);
     if (_disposed) return;
     resetInput(context.getDocumentBloc());
+    _isErasing = true;
     _currentPos = event.localPosition;
-    context.refreshForegrounds();
+    _notifyLiveForegrounds(context);
     await _erase(event.localPosition, context);
   }
 
@@ -126,14 +146,7 @@ class EraserHandler extends Handler<EraserTool> {
     DocumentPage page,
     DocumentInfo info, [
     Area? currentArea,
-  ]) => [
-    if (_currentPos != null)
-      EraserCursor(ToolCursorData(EraserInfo.fromEraser(data), _currentPos!)),
-    if (data.mode == .stroke)
-      ..._pendingChanges.values.expand(
-        (elements) => elements.map((e) => Renderer.fromInstance(e)),
-      ),
-  ];
+  ]) => const [];
 
   @override
   Map<String, RendererState> get rendererStates => switch (data.mode) {
@@ -152,7 +165,7 @@ class EraserHandler extends Handler<EraserTool> {
   ) async {
     if (_disposed) return;
     _currentPos = event.localPosition;
-    context.refreshForegrounds();
+    _notifyLiveForegrounds(context);
     await _erase(event.localPosition, context);
   }
 
@@ -160,18 +173,30 @@ class EraserHandler extends Handler<EraserTool> {
   void onPointerHover(PointerHoverEvent event, EventContext context) {
     if (_disposed) return;
     _currentPos = event.localPosition;
-    context.refreshForegrounds();
+    _notifyLiveForegrounds(context);
+  }
+
+  @override
+  void onPointerExit(PointerExitEvent event, EventContext context) {
+    if (_disposed || _currentPos == null) return;
+    _currentPos = null;
+    _notifyLiveForegrounds(context);
   }
 
   @override
   void resetInput(DocumentBloc bloc) {
     _gesture.cancel();
     _gesture = _EraserGesture();
+    _isErasing = false;
     _currentPos = null;
     _submittedPathErase = false;
     _bloc = null;
     _pendingChanges.clear();
+    _pendingFragmentRenderers.clear();
     _erased.clear();
+    try {
+      bloc.editorController.toolCubit.notifyForegroundRepaint();
+    } catch (_) {}
   }
 
   Future<void> _erase(
@@ -256,6 +281,7 @@ class EraserHandler extends Handler<EraserTool> {
       if (element is! PenElement) {
         if (!_pendingChanges.containsKey(id)) {
           _pendingChanges[id] = [];
+          _pendingFragmentRenderers[id] = const [];
           anyChanged = true;
         }
         continue;
@@ -282,18 +308,27 @@ class EraserHandler extends Handler<EraserTool> {
 
         if (fragmentsChanged) {
           _pendingChanges[id] = newFragments;
+          _pendingFragmentRenderers[id] = [
+            for (final fragment in newFragments) Renderer.fromInstance(fragment),
+          ];
           anyChanged = true;
         }
       } else {
         final result = _cutPenElement(element, globalPos, limitSquared);
         if (result != null) {
           _pendingChanges[id] = result;
+          _pendingFragmentRenderers[id] = [
+            for (final fragment in result) Renderer.fromInstance(fragment),
+          ];
           anyChanged = true;
         }
       }
     }
 
-    if (anyChanged) context.refreshForegrounds();
+    if (anyChanged) {
+      _notifyLiveForegrounds(context);
+      context.refreshForegrounds();
+    }
   }
 
   Future<void> _erasePathElements(
@@ -330,6 +365,7 @@ class EraserHandler extends Handler<EraserTool> {
     final gesture = _gesture;
     await _erase(event.localPosition, context, force: true);
     if (_disposed || gesture.cancelled) return;
+    _isErasing = false;
     switch (data.mode) {
       case .stroke:
         if (_pendingChanges.isNotEmpty) {
@@ -340,6 +376,8 @@ class EraserHandler extends Handler<EraserTool> {
             ),
           );
           _pendingChanges.clear();
+          _pendingFragmentRenderers.clear();
+          _notifyLiveForegrounds(context);
         }
       case .path:
         if (_erased.isEmpty) return;
@@ -360,12 +398,17 @@ class EraserHandler extends Handler<EraserTool> {
     CameraViewport newViewport,
   ) async {
     if (!_submittedPathErase || _erased.isEmpty) return;
+    final remainingInViewport = [
+      ...newViewport.bakedElements,
+      ...newViewport.unbakedElements,
+    ].any((renderer) => _erased.contains(renderer.element.id));
+    if (remainingInViewport) return;
     final gesture = _gesture;
     final bloc = _bloc;
     _submittedPathErase = false;
     _erased.clear();
-    await bloc?.refresh(allowBake: true);
-    if (!gesture.cancelled) await bloc?.delayedBake();
+    await bloc?.refresh(allowBake: false);
+    if (!gesture.cancelled) unawaited(bloc?.delayedBake());
   }
 
   @override

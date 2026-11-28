@@ -5,10 +5,8 @@ import 'dart:ui' as ui;
 import 'package:butterfly/api/image.dart';
 import 'package:butterfly/bloc/document_bloc.dart';
 import 'package:butterfly/cubits/editor_controller.dart';
-import 'package:butterfly/handlers/handler.dart';
 import 'package:butterfly/helpers/async.dart';
 import 'package:butterfly/helpers/element.dart';
-import 'package:butterfly/helpers/markdown/latex.dart';
 import 'package:butterfly/helpers/rect.dart';
 import 'package:butterfly/helpers/point.dart';
 import 'package:butterfly/helpers/svg.dart';
@@ -21,7 +19,6 @@ import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart' hide Image;
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:image/image.dart' as img;
@@ -48,10 +45,8 @@ part 'backgrounds/image.dart';
 part 'elements/image.dart';
 part 'elements/markdown.dart';
 part 'elements/text.dart';
-part 'elements/texture.dart';
 part 'elements/pdf.dart';
 part 'elements/pen.dart';
-part 'elements/polygon.dart';
 part 'elements/shape.dart';
 part 'elements/table.dart';
 part 'elements/svg.dart';
@@ -471,6 +466,22 @@ typedef RendererOperationCallback = void Function(
   BuildContext context,
 );
 
+class _UnsupportedElementRenderer<T> extends Renderer<T> {
+  _UnsupportedElementRenderer(super.element, [super.layer]);
+
+  @override
+  void build(
+    Canvas canvas,
+    Size size,
+    NoteData document,
+    DocumentPage page,
+    DocumentInfo info,
+    CameraTransform transform, [
+    ColorScheme? colorScheme,
+    bool foreground = false,
+  ]) {}
+}
+
 abstract class Renderer<T> {
   final T element;
   final String? layer;
@@ -490,8 +501,8 @@ abstract class Renderer<T> {
         ShapeElement() => ShapeRenderer(element, layer),
         TableElement() => TableRenderer(element, layer),
         MarkdownElement() => MarkdownRenderer(element, layer),
-        TextureElement() => TextureRenderer(element, layer),
-        PolygonElement() => PolygonRenderer(element, layer),
+        TextureElement() => _UnsupportedElementRenderer(element, layer),
+        PolygonElement() => _UnsupportedElementRenderer(element, layer),
       } as Renderer<T>;
     }
 

@@ -4,7 +4,8 @@ import 'dart:ui' as ui;
 import 'package:butterfly/api/open.dart';
 import 'package:butterfly/bloc/document_bloc.dart';
 import 'package:butterfly/dialogs/texture.dart';
-import 'package:butterfly/visualizer/preset.dart';
+import 'package:butterfly/helpers/notebook.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/helpers/svg.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:collection/collection.dart';
@@ -99,13 +100,6 @@ class _BackgroundDialogState extends State<BackgroundDialog>
       ),
       title: Text(AppLocalizations.of(context).background),
       leading: const PhosphorIcon(PhosphorIconsLight.image),
-      headerActions: [
-        IconButton(
-          tooltip: AppLocalizations.of(context).help,
-          icon: const PhosphorIcon(PhosphorIconsLight.sealQuestion),
-          onPressed: () => openHelp(['background']),
-        ),
-      ],
       content: Column(
         children: [
           Row(
@@ -182,10 +176,18 @@ class _BackgroundDialogState extends State<BackgroundDialog>
       ),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: MyNoteDesign.primaryBlue,
+          ),
           child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        ElevatedButton(
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: MyNoteDesign.primaryBlue,
+            foregroundColor: MyNoteDesign.onBlue,
+            shape: const StadiumBorder(),
+          ),
           child: Text(AppLocalizations.of(context).save),
           onPressed: () {
             context.read<DocumentBloc>().add(

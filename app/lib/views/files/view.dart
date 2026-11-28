@@ -3,16 +3,16 @@ import 'dart:async';
 import 'package:archive/archive.dart';
 import 'package:butterfly/api/file_system.dart';
 import 'package:butterfly/api/save.dart';
-import 'package:butterfly/dialogs/collaboration/connect.dart';
 import 'package:butterfly/dialogs/file_system/create_note.dart';
 import 'package:butterfly/dialogs/file_system/move.dart';
+import 'package:butterfly/helpers/notebook.dart';
 import 'package:butterfly/models/defaults.dart';
 import 'package:butterfly/services/import.dart';
 import 'package:butterfly/services/document_state.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/views/files/entity.dart';
 import 'package:butterfly/views/files/grid.dart';
 import 'package:butterfly/views/files/recent.dart';
-import 'package:butterfly/widgets/connection_button.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -25,7 +25,6 @@ import 'package:synchronized/synchronized.dart';
 
 import '../../api/open.dart';
 import '../../cubits/settings.dart';
-import '../../dialogs/file_system/sync.dart';
 
 class FilesView extends StatefulWidget {
   final AssetLocation? activeAsset;
@@ -36,6 +35,8 @@ class FilesView extends StatefulWidget {
   final bool collapsed;
   final bool isMobile, isPage;
   final String? initialPath;
+  final bool favoritesOnly;
+  final VoidCallback? onOpenSettings;
 
   const FilesView({
     super.key,
@@ -48,6 +49,8 @@ class FilesView extends StatefulWidget {
     this.collapsed = false,
     this.isMobile = false,
     this.isPage = false,
+    this.favoritesOnly = false,
+    this.onOpenSettings,
   });
 
   @override
@@ -66,6 +69,8 @@ class FilesViewState extends State<FilesView> {
   SortOrder _sortOrder = .ascending;
   ExternalStorage? _remote;
   String _search = '';
+  bool _showSearchInput = false;
+  bool _selectionMode = false;
   late final SettingsCubit _settingsCubit;
   BehaviorSubject<FileSystemEntity<NoteFile>?>? _filesStream;
   StreamSubscription<FileSystemEntity<NoteFile>?>? _filesSubscription;
@@ -159,7 +164,15 @@ class FilesViewState extends State<FilesView> {
           cancelOnError: true,
           onDone: () {
             if (files.isClosed) return;
-            final entity = latest;
+            var entity = latest;
+            if (entity == null &&
+                _locationController.text.isEmpty &&
+                _remote == null) {
+              entity = FileSystemDirectory<NoteFile>(
+                AssetLocation.local('/'),
+                assets: const [],
+              );
+            }
             if (_selectedFiles.isNotEmpty) {
               setState(
                 () => _selectedFiles.retainAll(
@@ -197,7 +210,6 @@ class FilesViewState extends State<FilesView> {
     _dateDirectory = directory;
     final files = _filesStream;
     final system = _documentSystem;
-    final remote = _remote;
     bool isCurrent() =>
         mounted &&
         identical(_filesStream, files) &&
@@ -221,7 +233,7 @@ class FilesViewState extends State<FilesView> {
           if (loaded is! FileSystemFile<NoteFile> || loaded.data == null) {
             return null;
           }
-          return displayConnectionNoteFile(remote, loaded.data!)?.getMetadata();
+          return loaded.data?.load()?.getMetadata();
         });
       } catch (_) {
         // A missing or unreadable note can still use its filesystem timestamps.
@@ -244,16 +256,38 @@ class FilesViewState extends State<FilesView> {
     );
   }
 
+  String _normalizeDirectoryKey(String path) {
+    final normalized = _documentSystem.normalizePath(path);
+    return normalized == '.' || normalized.isEmpty ? '/' : normalized;
+  }
+
   void _updateAsset(
     AssetLocation original,
     FileSystemEntity<NoteFile>? replacement,
   ) {
     if (!mounted) return;
     final directory = _filesStream?.valueOrNull;
-    if (directory is! FileSystemDirectory<NoteFile> ||
-        directory.remote != original.remote ||
-        _documentSystem.normalizePath(directory.path) !=
-            _documentSystem.normalizePath(original.parent)) {
+    final currentPath = _normalizeDirectoryKey(_locationController.text);
+    final parentPath = _normalizeDirectoryKey(original.parent);
+    if (directory is! FileSystemDirectory<NoteFile>) {
+      if (replacement != null &&
+          original.remote == (_remote?.identifier ?? '') &&
+          currentPath == parentPath) {
+        _filesSubscription?.cancel();
+        _filesSubscription = null;
+        final createdDir = FileSystemDirectory<NoteFile>(
+          AssetLocation(path: currentPath, remote: original.remote),
+          assets: [replacement],
+        );
+        _filesStream?.add(createdDir);
+        _loadFileDates(createdDir);
+      } else {
+        reloadFileSystem();
+      }
+      return;
+    }
+    if (directory.remote != original.remote ||
+        _normalizeDirectoryKey(directory.path) != parentPath) {
       return;
     }
     // A pending refresh must not overwrite a successful file change.
@@ -277,23 +311,88 @@ class FilesViewState extends State<FilesView> {
   Future<void> _createFile(
     NoteData? template, {
     bool isTextBased = false,
+    bool loadDefaultTemplate = false,
   }) async {
+    if (template == null && loadDefaultTemplate) {
+      try {
+        template = await _templateSystem.getDefaultFile(
+          _templateSystem.storage?.defaults['template'] ??
+              _settingsCubit.state.defaultTemplate,
+        );
+      } catch (error) {
+        debugPrint('Could not load default template: $error');
+      }
+    }
     template ??= await DocumentDefaults.createTemplate();
     if (!mounted) return;
     final suffix = isTextBased ? '.tbfly' : '.bfly';
-    final name = await showDialog<String>(
+    final settings = _settingsCubit.state;
+    final result = await showDialog<CreateNoteResult>(
       context: context,
-      builder: (context) => CreateNoteDialog(suffix: suffix),
+      builder: (context) => CreateNoteDialog(
+        suffix: suffix,
+        initialNotebookMode: settings.notebookMode,
+        initialPaperPreset: parseNotebookPaperPreset(
+          settings.notebookPaperPreset,
+        ),
+        initialLandscape: settings.notebookLandscape,
+        initialPaperTemplate: parseNotebookPaperTemplate(
+          settings.notebookPaperTemplate,
+        ),
+      ),
     );
-    if (name == null) return;
+    if (result == null || !mounted) return;
+    final name = result.name;
+    var document = template.createDocument(name: name);
+    final firstPageName = document.getPages(true).firstOrNull ?? '';
+    final firstPage = document.getPage(firstPageName) ?? const DocumentPage();
+    final paperBg = createNotebookPaperBackground(result.paperTemplate);
+    if (result.isNotebook) {
+      final frameArea = createNotebookPageArea(
+        preset: result.paperPreset,
+        landscape: result.landscape,
+      );
+      final updatedPage = firstPage.copyWith(
+        areas: [
+          ...firstPage.areas.where((a) => !isNotebookPageArea(a)),
+          frameArea,
+        ],
+        backgrounds: [paperBg],
+      );
+      document = document.setPage(updatedPage, firstPageName).$1;
+      try {
+        final coverThumb = await DocumentDefaults.createNotebookCoverThumbnail(
+          result.coverColor,
+          title: name,
+        );
+        document = document.setThumbnail(coverThumb);
+      } catch (_) {}
+      await _settingsCubit.changeNotebookMode(true);
+    } else {
+      final updatedPage = firstPage.copyWith(backgrounds: [paperBg]);
+      document = document.setPage(updatedPage, firstPageName).$1;
+      if (settings.notebookMode) {
+        await _settingsCubit.changeNotebookMode(false);
+      }
+    }
     final path = _locationController.text;
     final remote = _remote;
-    final file = await _documentSystem.createFileWithName(
-      directory: path,
-      name: name,
-      suffix: suffix,
-      template.createDocument(name: name).toFile(isTextBased: isTextBased),
-    );
+    late final FileSystemFile<NoteFile> file;
+    try {
+      file = await _documentSystem.createFileWithName(
+        directory: path,
+        name: name,
+        suffix: suffix,
+        document.toFile(isTextBased: isTextBased),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không thể tạo ghi chú: $error')),
+        );
+      }
+      return;
+    }
     final pathKey = documentStatePathKeyOrNull(file.location);
     if (pathKey != null) {
       try {
@@ -311,23 +410,9 @@ class FilesViewState extends State<FilesView> {
       }
     }
     _updateAsset(file.location, file);
-  }
-
-  void _setRemote(ExternalStorage? remote) {
-    final storageChanged = _remote?.identifier != remote?.identifier;
-    if (!storageChanged) {
-      _remote = remote;
-      reloadFileSystem();
-      widget.onRemoteChanged?.call(remote);
-      return;
+    if (mounted) {
+      await _onFileTap(file);
     }
-    setState(() {
-      _remote = remote;
-      _locationController.clear();
-      _selectedFiles.clear();
-      _setFilesStream();
-    });
-    widget.onRemoteChanged?.call(remote);
   }
 
   void Function(bool) _updateSelection(String path) => (bool value) {
@@ -351,17 +436,11 @@ class FilesViewState extends State<FilesView> {
       listener: (_, _) => reloadFileSystem(),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth > LeapBreakpoints.medium;
-          final isTablet = constraints.maxWidth > LeapBreakpoints.compact;
           return BlocBuilder<SettingsCubit, ButterflySettings>(
             buildWhen: (previous, current) =>
                 previous.gridView != current.gridView,
             builder: (context, state) {
-              final text = Text(
-                AppLocalizations.of(context).files,
-                style: TextTheme.of(context).headlineMedium,
-                textAlign: .start,
-              );
+              final isDark = Theme.of(context).brightness == Brightness.dark;
               final orderButton = IconButton(
                 icon: PhosphorIcon(
                   _sortOrder == .ascending
@@ -378,76 +457,6 @@ class FilesViewState extends State<FilesView> {
                   _settingsCubit.changeSortOrder(_sortOrder);
                 }),
               );
-              final desktopActions = OverflowBar(
-                spacing: 8,
-                overflowSpacing: 8,
-                children: [
-                  Row(
-                    mainAxisSize: .min,
-                    children: [
-                      Text(AppLocalizations.of(context).switchView),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        onPressed: () =>
-                            context.read<SettingsCubit>().toggleGridView(),
-                        icon: state.gridView
-                            ? const PhosphorIcon(PhosphorIconsLight.list)
-                            : const PhosphorIcon(PhosphorIconsLight.gridFour),
-                      ),
-                    ],
-                  ),
-                  BlocBuilder<SettingsCubit, ButterflySettings>(
-                    buildWhen: (previous, current) =>
-                        previous.connections != current.connections,
-                    builder: (context, state) => Row(
-                      mainAxisSize: .min,
-                      crossAxisAlignment: .center,
-                      children: [
-                        DropdownMenu<String?>(
-                          label: Text(AppLocalizations.of(context).source),
-                          width: 225,
-                          dropdownMenuEntries: [
-                            DropdownMenuEntry(
-                              value: null,
-                              label: AppLocalizations.of(context).local,
-                            ),
-                            ...state.connections.map(
-                              (e) => DropdownMenuEntry(
-                                value: e.identifier,
-                                label: e.label,
-                              ),
-                            ),
-                          ],
-                          initialSelection: _remote?.identifier,
-                          onSelected: (value) => _setRemote(
-                            value == null ? null : state.getRemote(value),
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        state.connections.any((e) => e is RemoteStorage)
-                            ? SyncButton(selectedRemote: _remote?.identifier)
-                            : const SizedBox.shrink(),
-                      ],
-                    ),
-                  ),
-                  DropdownMenu<SortBy>(
-                    leadingIcon: orderButton,
-                    label: Text(AppLocalizations.of(context).sortBy),
-                    width: 225,
-                    dropdownMenuEntries: SortBy.values
-                        .map(
-                          (e) => DropdownMenuEntry(
-                            value: e,
-                            label: getLocalizedNameOfSortBy(e),
-                            leadingIcon: PhosphorIcon(getIconOfSortBy(e)),
-                          ),
-                        )
-                        .toList(),
-                    initialSelection: _sortBy,
-                    onSelected: (value) => _changeSortBy(value ?? _sortBy),
-                  ),
-                ],
-              );
               final primary = ColorScheme.of(context).primary;
               final actionsChildren = [
                 if (!widget.collapsed)
@@ -459,10 +468,6 @@ class FilesViewState extends State<FilesView> {
                         ? const PhosphorIcon(PhosphorIconsLight.list)
                         : const PhosphorIcon(PhosphorIconsLight.gridFour),
                   ),
-                ConnectionButton(
-                  currentRemote: _remote?.identifier ?? '',
-                  onChanged: _setRemote,
-                ),
                 MenuAnchor(
                   builder: defaultMenuButton(
                     tooltip: AppLocalizations.of(context).sortBy,
@@ -487,8 +492,6 @@ class FilesViewState extends State<FilesView> {
                       .toList(),
                 ),
                 orderButton,
-                if (state.connections.any((e) => e is RemoteStorage))
-                  SyncButton(selectedRemote: _remote?.identifier),
               ];
               final mobileActions = OverflowBar(
                 spacing: 4,
@@ -499,75 +502,433 @@ class FilesViewState extends State<FilesView> {
                 children: [
                   Expanded(
                     child: SearchBar(
+                      elevation: const WidgetStatePropertyAll(0),
+                      backgroundColor: WidgetStatePropertyAll(
+                        isDark
+                            ? ColorScheme.of(context).surfaceContainerHigh
+                            : MyNoteDesign.surfaceVariantLight,
+                      ),
+                      shape: const WidgetStatePropertyAll(
+                        RoundedRectangleBorder(
+                          borderRadius: BorderRadius.all(
+                            Radius.circular(MyNoteDesign.pillRadius),
+                          ),
+                        ),
+                      ),
+                      constraints: const BoxConstraints(
+                        minHeight: 44,
+                        maxHeight: 44,
+                      ),
+                      padding: const WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 14),
+                      ),
                       onChanged: (value) => setState(() => _search = value),
                       hintText: AppLocalizations.of(context).search,
-                      leading: const PhosphorIcon(
+                      leading: PhosphorIcon(
                         PhosphorIconsLight.magnifyingGlass,
+                        size: 20,
+                        color: isDark
+                            ? ColorScheme.of(context).onSurfaceVariant
+                            : MyNoteDesign.textSecondary,
                       ),
                     ),
                   ),
                 ],
               );
-              final locationBar = _buildLocationBar(parent);
-              final header = Column(
-                crossAxisAlignment: .stretch,
-                children: [
-                  if (!widget.isPage) ...[
-                    widget.collapsed
-                        ? Center(child: mobileActions)
-                        : OverflowBar(
-                            alignment: .spaceBetween,
-                            children: [
-                              text,
-                              isDesktop ? desktopActions : mobileActions,
+              final cleanPath = _locationController.text
+                  .split('/')
+                  .where((e) => e.isNotEmpty)
+                  .toList();
+              final isInSubfolder = cleanPath.isNotEmpty;
+              final currentFolderName = isInSubfolder ? cleanPath.last : '';
+              final rootTitle = widget.favoritesOnly
+                  ? 'Yêu thích'
+                  : (_remote?.label.isNotEmpty == true
+                        ? _remote!.label
+                        : 'Tài liệu');
+
+              String sortPillLabel() => switch (_sortBy) {
+                SortBy.modified => 'Ngày',
+                SortBy.name => 'Tên',
+                SortBy.created => 'Ngày tạo',
+              };
+
+              final header = widget.collapsed
+                  ? Column(
+                      crossAxisAlignment: .stretch,
+                      children: [
+                        Center(child: mobileActions),
+                        const SizedBox(height: 8),
+                        searchBar,
+                        const SizedBox(height: 8),
+                        _buildLocationBar(parent),
+                        const SizedBox(height: 8),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: .stretch,
+                      children: [
+                        // Top-right Search & Settings row (matching GoodNotes Windows/Android reference)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (_showSearchInput) ...[
+                              SizedBox(width: 260, child: searchBar),
+                              const SizedBox(width: 6),
                             ],
-                          ),
-                    if (!widget.collapsed) ...[
-                      const SizedBox(height: 8),
-                      RecentFilesView(
-                        key: _recentFilesKey,
-                        replace: widget.collapsed,
-                        onFileTap: widget.onPreview == null
-                            ? _onFileTap
-                            : (e) {
-                                if (e is FileSystemFile<NoteFile>) {
-                                  widget.onPreview!(e);
-                                  return;
-                                }
-                                _onFileTap(e);
-                              },
-                      ),
-                    ],
-                  ],
-                  const SizedBox(height: 16),
-                  isTablet
-                      ? Row(
-                          crossAxisAlignment: .center,
-                          spacing: 8,
-                          children: [
-                            Expanded(child: locationBar),
-                            if (isDesktop)
-                              IconButton(
-                                onPressed: reloadFileSystem,
-                                tooltip: AppLocalizations.of(context).refresh,
-                                icon: const PhosphorIcon(
-                                  PhosphorIconsLight.arrowClockwise,
-                                ),
+                            IconButton(
+                              tooltip: AppLocalizations.of(context).search,
+                              icon: PhosphorIcon(
+                                _showSearchInput
+                                    ? PhosphorIconsLight.x
+                                    : PhosphorIconsLight.magnifyingGlass,
+                                size: 22,
                               ),
-                            SizedBox(width: 250, child: searchBar),
-                          ],
-                        )
-                      : Column(
-                          crossAxisAlignment: .stretch,
-                          children: [
-                            searchBar,
-                            const SizedBox(height: 16),
-                            locationBar,
+                              onPressed: () {
+                                setState(() {
+                                  _showSearchInput = !_showSearchInput;
+                                  if (!_showSearchInput) _search = '';
+                                });
+                              },
+                            ),
+                            if (widget.onOpenSettings != null)
+                              IconButton(
+                                tooltip: AppLocalizations.of(context).settings,
+                                icon: const PhosphorIcon(
+                                  PhosphorIconsLight.gearSix,
+                                  size: 22,
+                                ),
+                                onPressed: widget.onOpenSettings,
+                              ),
                           ],
                         ),
-                  const SizedBox(height: 8),
-                ],
-              );
+                        const SizedBox(height: 6),
+                        // Main Header Bar: Title / Subfolder Breadcrumb on left; [+ Mới ⌄] | [Ngày ⌄] [✓] on right
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: isInSubfolder
+                                  ? Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          onTap: () {
+                                            _locationController.clear();
+                                            reloadFileSystem();
+                                          },
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 4,
+                                              vertical: 2,
+                                            ),
+                                            child: Text(
+                                              rootTitle,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                color: isDark
+                                                    ? ColorScheme.of(
+                                                        context,
+                                                      ).onSurfaceVariant
+                                                    : MyNoteDesign
+                                                          .textSecondary,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            IconButton(
+                                              constraints: const BoxConstraints(
+                                                minWidth: 36,
+                                                minHeight: 36,
+                                              ),
+                                              padding: EdgeInsets.zero,
+                                              tooltip: AppLocalizations.of(
+                                                context,
+                                              ).goUp,
+                                              icon: const PhosphorIcon(
+                                                PhosphorIconsLight.arrowLeft,
+                                                size: 22,
+                                              ),
+                                              onPressed: () {
+                                                _locationController.text =
+                                                    parent;
+                                                reloadFileSystem();
+                                              },
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Flexible(
+                                              child: Text(
+                                                currentFolderName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 22,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: isDark
+                                                      ? MyNoteDesign.onBlue
+                                                      : MyNoteDesign
+                                                            .textPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      rootTitle,
+                                      style: TextStyle(
+                                        fontSize: 28,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.4,
+                                        color: isDark
+                                            ? MyNoteDesign.onBlue
+                                            : MyNoteDesign.textPrimary,
+                                      ),
+                                    ),
+                            ),
+                            const SizedBox(width: 12),
+                            // Right action controls: [+ Mới ⌄] | [Ngày ⌄] [✓]
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                MenuAnchor(
+                                  alignmentOffset: const Offset(0, 6),
+                                  style: const MenuStyle(
+                                    shape: WidgetStatePropertyAll(
+                                      RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.all(
+                                          Radius.circular(
+                                            MyNoteDesign.popoverRadius,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  menuChildren: _buildCreateMenuChildren(
+                                    context,
+                                    state,
+                                  ),
+                                  builder: (context, controller, child) =>
+                                      FilledButton(
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor:
+                                              MyNoteDesign.newButtonBlue,
+                                          foregroundColor: Colors.white,
+                                          minimumSize: const Size(0, 38),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                            vertical: 8,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                          elevation: 0,
+                                        ),
+                                        onPressed: () => controller.isOpen
+                                            ? controller.close()
+                                            : controller.open(),
+                                        child: const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            PhosphorIcon(
+                                              PhosphorIconsBold.plus,
+                                              size: 15,
+                                              color: Colors.white,
+                                            ),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'Mới',
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            SizedBox(width: 6),
+                                            PhosphorIcon(
+                                              PhosphorIconsLight.caretDown,
+                                              size: 14,
+                                              color: Colors.white,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                ),
+                                Container(
+                                  width: 1,
+                                  height: 22,
+                                  color: isDark
+                                      ? ColorScheme.of(context).outlineVariant
+                                      : MyNoteDesign.dividerLight,
+                                ),
+                                MenuAnchor(
+                                  alignmentOffset: const Offset(0, 6),
+                                  style: const MenuStyle(
+                                    shape: WidgetStatePropertyAll(
+                                      RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.all(
+                                          Radius.circular(
+                                            MyNoteDesign.popoverRadius,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  menuChildren: [
+                                    for (final option in SortBy.values)
+                                      MenuItemButton(
+                                        leadingIcon: PhosphorIcon(
+                                          getIconOfSortBy(option),
+                                          color: option == _sortBy
+                                              ? primary
+                                              : null,
+                                        ),
+                                        child: Text(
+                                          getLocalizedNameOfSortBy(option),
+                                          style: option == _sortBy
+                                              ? TextStyle(
+                                                  color: primary,
+                                                  fontWeight: FontWeight.w600,
+                                                )
+                                              : null,
+                                        ),
+                                        onPressed: () => _changeSortBy(option),
+                                      ),
+                                    const Divider(height: 1),
+                                    MenuItemButton(
+                                      leadingIcon: PhosphorIcon(
+                                        _sortOrder == .ascending
+                                            ? PhosphorIconsLight.sortAscending
+                                            : PhosphorIconsLight.sortDescending,
+                                      ),
+                                      child: Text(
+                                        _sortOrder == .ascending
+                                            ? AppLocalizations.of(
+                                                context,
+                                              ).descending
+                                            : AppLocalizations.of(
+                                                context,
+                                              ).ascending,
+                                      ),
+                                      onPressed: () => setState(() {
+                                        _sortOrder = _sortOrder == .ascending
+                                            ? SortOrder.descending
+                                            : SortOrder.ascending;
+                                        _settingsCubit.changeSortOrder(
+                                          _sortOrder,
+                                        );
+                                      }),
+                                    ),
+                                    MenuItemButton(
+                                      leadingIcon: PhosphorIcon(
+                                        state.gridView
+                                            ? PhosphorIconsLight.list
+                                            : PhosphorIconsLight.gridFour,
+                                      ),
+                                      child: Text(
+                                        AppLocalizations.of(context).switchView,
+                                      ),
+                                      onPressed: () => context
+                                          .read<SettingsCubit>()
+                                          .toggleGridView(),
+                                    ),
+                                  ],
+                                  builder: (context, controller, child) =>
+                                      OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(0, 38),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 8,
+                                          ),
+                                          shape: const StadiumBorder(),
+                                          side: BorderSide(
+                                            color: isDark
+                                                ? ColorScheme.of(
+                                                    context,
+                                                  ).outlineVariant
+                                                : MyNoteDesign.dividerLight,
+                                          ),
+                                          foregroundColor: isDark
+                                              ? MyNoteDesign.onBlue
+                                              : MyNoteDesign.textPrimary,
+                                        ),
+                                        onPressed: () => controller.isOpen
+                                            ? controller.close()
+                                            : controller.open(),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              sortPillLabel(),
+                                              style: const TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            const PhosphorIcon(
+                                              PhosphorIconsLight.caretDown,
+                                              size: 14,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                ),
+                                IconButton(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 38,
+                                    minHeight: 38,
+                                  ),
+                                  tooltip: AppLocalizations.of(context).select,
+                                  icon: PhosphorIcon(
+                                    _selectionMode || _selectedFiles.isNotEmpty
+                                        ? PhosphorIconsFill.checkCircle
+                                        : PhosphorIconsLight.checkCircle,
+                                    size: 24,
+                                    color:
+                                        _selectionMode ||
+                                            _selectedFiles.isNotEmpty
+                                        ? MyNoteDesign.newButtonBlue
+                                        : (isDark
+                                              ? MyNoteDesign.onBlue
+                                              : MyNoteDesign.textPrimary),
+                                  ),
+                                  onPressed: () => setState(() {
+                                    _selectionMode = !_selectionMode;
+                                    if (!_selectionMode) {
+                                      _selectedFiles.clear();
+                                    }
+                                  }),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: isDark
+                              ? ColorScheme.of(context).outlineVariant
+                              : const Color(0xFFECEEF2),
+                        ),
+                        const SizedBox(height: 20),
+                        if (_selectedFiles.isNotEmpty) ...[
+                          _buildLocationBar(parent),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    );
               final listing = _buildFileListing(
                 state.gridView && !widget.collapsed,
               );
@@ -622,12 +983,33 @@ class FilesViewState extends State<FilesView> {
           return box(const SizedBox.shrink());
         }
         final search = _search.toLowerCase();
-        final assets = (entity as FileSystemDirectory<NoteFile>?)?.assets
-            .where((asset) => asset.fileName.toLowerCase().contains(search))
-            .toList();
-        if (assets == null || assets.isEmpty) {
+        final assets =
+            (entity as FileSystemDirectory<NoteFile>?)?.assets
+                .where(
+                  (asset) =>
+                      asset.fileName.toLowerCase().contains(search) &&
+                      (!widget.favoritesOnly ||
+                          settings.isStarred(asset.location)),
+                )
+                .toList() ??
+            <FileSystemEntity<NoteFile>>[];
+        if (assets.isEmpty) {
           return box(
-            Center(child: Text(AppLocalizations.of(context).noElements)),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: Text(
+                  widget.favoritesOnly
+                      ? 'Chưa có tài liệu yêu thích nào'
+                      : AppLocalizations.of(context).noElements,
+                  style: TextStyle(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? ColorScheme.of(context).onSurfaceVariant
+                        : MyNoteDesign.textSecondary,
+                  ),
+                ),
+              ),
+            ),
           );
         }
         final metadata = <NoteFile, FileMetadata?>{};
@@ -641,9 +1023,9 @@ class FilesViewState extends State<FilesView> {
           collapsed: widget.collapsed,
           gridView: gridView,
           isMobile: widget.isMobile,
-          selected: _selectedFiles.isEmpty
-              ? null
-              : _selectedFiles.contains(asset.path),
+          selected: _selectionMode || _selectedFiles.isNotEmpty
+              ? _selectedFiles.contains(asset.path)
+              : null,
           onTap: () => _onFileTap(asset),
           onPreview: widget.onPreview == null
               ? null
@@ -682,24 +1064,24 @@ class FilesViewState extends State<FilesView> {
           if (!gridView) return SliverList(delegate: delegate);
           return SliverLayoutBuilder(
             builder: (context, constraints) {
-              const spacing = 4.0;
-              const cardWidth = FileEntityGridItem.width + 8;
+              const spacing = 16.0;
+              const minTileWidth = 156.0;
               final width = constraints.crossAxisExtent;
-              final columns = ((width + spacing) / (cardWidth + spacing))
+              final columns = ((width + spacing) / (minTileWidth + spacing))
                   .floor()
-                  .clamp(1, assets.length);
-              final padding =
-                  ((width - columns * cardWidth - (columns - 1) * spacing) / 2)
-                      .clamp(0.0, double.infinity);
+                  .clamp(1, 12);
               return SliverPadding(
-                padding: EdgeInsets.symmetric(horizontal: padding),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: MyNoteDesign.gridUnit * 2,
+                  vertical: MyNoteDesign.gridUnit * 2,
+                ),
                 sliver: SliverGrid(
                   delegate: delegate,
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
-                    mainAxisExtent: FileEntityGridItem.height + 8,
+                    mainAxisExtent: FileEntityGridItem.height,
                     crossAxisSpacing: spacing,
-                    mainAxisSpacing: spacing,
+                    mainAxisSpacing: 20,
                   ),
                 ),
               );
@@ -707,12 +1089,26 @@ class FilesViewState extends State<FilesView> {
           );
         }
         if (gridView) {
-          return Center(
-            child: Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: assets.map(buildItem).toList(),
-            ),
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              const spacing = 16.0;
+              const minTileWidth = 156.0;
+              final width = constraints.maxWidth;
+              final columns = ((width + spacing) / (minTileWidth + spacing))
+                  .floor()
+                  .clamp(1, 12);
+              return GridView.custom(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisExtent: FileEntityGridItem.height,
+                  crossAxisSpacing: spacing,
+                  mainAxisSpacing: 20,
+                ),
+                childrenDelegate: delegate,
+              );
+            },
           );
         }
         return ListView.custom(
@@ -724,6 +1120,170 @@ class FilesViewState extends State<FilesView> {
     ),
   );
 
+  List<Widget> _buildCreateMenuChildren(
+    BuildContext context,
+    ButterflySettings settings,
+  ) => [
+    MenuItemButton(
+      leadingIcon: const PhosphorIcon(PhosphorIconsLight.folder),
+      child: Text(AppLocalizations.of(context).newFolder),
+      onPressed: () async {
+        final name = await showDialog<String>(
+          context: context,
+          builder: (context) =>
+              NameDialog(validator: defaultFileNameValidator(context)),
+        );
+        if (name == null) return;
+        final path = _locationController.text;
+        final newPath = '$path/$name';
+        final directory = await _documentSystem.createDirectory(newPath);
+        _updateAsset(directory.location, directory);
+      },
+    ),
+    MenuItemButton(
+      onPressed: () => _createFile(null, loadDefaultTemplate: true),
+      leadingIcon: const PhosphorIcon(
+        PhosphorIconsLight.filePlus,
+        textDirection: .ltr,
+      ),
+      child: Text(AppLocalizations.of(context).newNote),
+    ),
+    FutureBuilder<List<FileSystemFile<NoteData>>>(
+      future: _templatesFuture,
+      builder: (context, snapshot) => SubmenuButton(
+        leadingIcon: const PhosphorIcon(
+          PhosphorIconsLight.file,
+          textDirection: .ltr,
+        ),
+        menuChildren:
+            snapshot.data?.map((e) {
+              final data = e.data!;
+              final metadata = data.getMetadata();
+              final thumbnail = context.read<SettingsCubit>().state.showThumbnails
+                  ? data.getThumbnail()
+                  : null;
+              return MenuItemButton(
+                leadingIcon: thumbnail == null
+                    ? null
+                    : Image.memory(
+                        thumbnail,
+                        width: 32,
+                        height: 18,
+                        gaplessPlayback: true,
+                        cacheWidth: 32,
+                        cacheHeight: 18,
+                      ),
+                child: Text(metadata?.name ?? ''),
+                onPressed: () => _createFile(data),
+              );
+            }).toList() ??
+            [],
+        child: Text(AppLocalizations.of(context).templates),
+      ),
+    ),
+    FutureBuilder<List<FileSystemFile<NoteData>>>(
+      future: _templatesFuture,
+      builder: (context, snapshot) => SubmenuButton(
+        leadingIcon: const PhosphorIcon(
+          PhosphorIconsLight.fileTxt,
+          textDirection: .ltr,
+        ),
+        menuChildren:
+            snapshot.data?.map((e) {
+              final data = e.data!;
+              final metadata = data.getMetadata();
+              final thumbnail = context.read<SettingsCubit>().state.showThumbnails
+                  ? data.getThumbnail()
+                  : null;
+              return MenuItemButton(
+                leadingIcon: thumbnail == null
+                    ? null
+                    : Image.memory(
+                        thumbnail,
+                        width: 32,
+                        height: 18,
+                        gaplessPlayback: true,
+                        cacheWidth: 32,
+                        cacheHeight: 18,
+                      ),
+                child: Text(metadata?.name ?? ''),
+                onPressed: () => _createFile(data, isTextBased: true),
+              );
+            }).toList() ??
+            [],
+        child: Text(AppLocalizations.of(context).createRawNote),
+      ),
+    ),
+    MenuItemButton(
+      leadingIcon: const PhosphorIcon(PhosphorIconsLight.arrowSquareIn),
+      onPressed: () async {
+        final files = await pickImportFiles();
+        if (files.isEmpty) return;
+
+        final defaultTemplate = _settingsCubit.state.defaultTemplate;
+        final templateFile = await _templateSystem.getDefaultFile(
+          defaultTemplate,
+        );
+
+        for (final file in files) {
+          final (result, extension, nameWithoutExtension) =
+              await readImportFile(file);
+          var fileExtension = extension;
+
+          if (fileExtension == 'bin') {
+            // see https://github.com/LinwoodDev/Butterfly/issues/839
+            fileExtension = '';
+          }
+
+          final importService = ImportService(
+            context,
+            storage: _remote,
+            path: _locationController.text,
+            useDefaultStorage: false,
+          );
+          final importResult = await importService.load(
+            data: result,
+            type: fileExtension,
+            document:
+                templateFile?.createDocument(name: nameWithoutExtension) ??
+                DocumentDefaults.createDocument(name: nameWithoutExtension),
+            preserveEncrypted: true,
+          );
+          if (importResult == null) {
+            continue;
+          }
+          final noteFile = importResult.file;
+          final note = noteFile == null ? await importResult.export() : null;
+
+          var docName = note?.name ?? noteFile?.display()?.name;
+          if (docName == null || docName.trim().isEmpty) {
+            docName = nameWithoutExtension;
+          }
+          if (docName.trim().isEmpty) {
+            docName = null;
+          } else {
+            docName = sanitizeExportFileName(docName);
+          }
+
+          final bytes = noteFile == null
+              ? note!.exportAsStream()
+              : Stream.value(noteFile.data);
+          final newFile = await _documentSystem.createFileStreamWithName(
+            bytes,
+            directory: _locationController.text,
+            name: docName,
+            suffix: '.bfly',
+          );
+
+          if (files.length == 1 && context.mounted) {
+            _onFileTap(newFile);
+          }
+        }
+      },
+      child: Text(AppLocalizations.of(context).import),
+    ),
+  ];
+
   SizedBox _buildLocationBar(String parent) {
     return SizedBox(
       height: 64,
@@ -734,207 +1294,7 @@ class FilesViewState extends State<FilesView> {
                 mainAxisSize: .min,
                 children: [
                   MenuAnchor(
-                    menuChildren: [
-                      MenuItemButton(
-                        leadingIcon: const PhosphorIcon(
-                          PhosphorIconsLight.folder,
-                        ),
-                        child: Text(AppLocalizations.of(context).newFolder),
-                        onPressed: () async {
-                          final name = await showDialog<String>(
-                            context: context,
-                            builder: (context) => NameDialog(
-                              validator: defaultFileNameValidator(context),
-                            ),
-                          );
-                          if (name == null) return;
-                          final path = _locationController.text;
-                          final newPath = '$path/$name';
-                          final directory = await _documentSystem
-                              .createDirectory(newPath);
-                          _updateAsset(directory.location, directory);
-                        },
-                      ),
-                      MenuItemButton(
-                        onPressed: () async => _createFile(
-                          await _templateSystem.getDefaultFile(
-                            _templateSystem.storage?.defaults['template'] ??
-                                _settingsCubit.state.defaultTemplate,
-                          ),
-                        ),
-                        leadingIcon: const PhosphorIcon(
-                          PhosphorIconsLight.filePlus,
-                          textDirection: .ltr,
-                        ),
-                        child: Text(AppLocalizations.of(context).newNote),
-                      ),
-                      FutureBuilder<List<FileSystemFile<NoteData>>>(
-                        future: _templatesFuture,
-                        builder: (context, snapshot) => SubmenuButton(
-                          leadingIcon: const PhosphorIcon(
-                            PhosphorIconsLight.file,
-                            textDirection: .ltr,
-                          ),
-                          menuChildren:
-                              snapshot.data?.map((e) {
-                                final data = e.data!;
-                                final metadata = data.getMetadata();
-                                final thumbnail =
-                                    context
-                                        .read<SettingsCubit>()
-                                        .state
-                                        .showThumbnails
-                                    ? data.getThumbnail()
-                                    : null;
-                                return MenuItemButton(
-                                  leadingIcon: thumbnail == null
-                                      ? null
-                                      : Image.memory(
-                                          thumbnail,
-                                          width: 32,
-                                          height: 18,
-                                          gaplessPlayback: true,
-                                          cacheWidth: 32,
-                                          cacheHeight: 18,
-                                        ),
-                                  child: Text(metadata?.name ?? ''),
-                                  onPressed: () => _createFile(data),
-                                );
-                              }).toList() ??
-                              [],
-                          child: Text(AppLocalizations.of(context).templates),
-                        ),
-                      ),
-                      FutureBuilder<List<FileSystemFile<NoteData>>>(
-                        future: _templatesFuture,
-                        builder: (context, snapshot) => SubmenuButton(
-                          leadingIcon: const PhosphorIcon(
-                            PhosphorIconsLight.fileTxt,
-                            textDirection: .ltr,
-                          ),
-                          menuChildren:
-                              snapshot.data?.map((e) {
-                                final data = e.data!;
-                                final metadata = data.getMetadata();
-                                final thumbnail =
-                                    context
-                                        .read<SettingsCubit>()
-                                        .state
-                                        .showThumbnails
-                                    ? data.getThumbnail()
-                                    : null;
-                                return MenuItemButton(
-                                  leadingIcon: thumbnail == null
-                                      ? null
-                                      : Image.memory(
-                                          thumbnail,
-                                          width: 32,
-                                          height: 18,
-                                          gaplessPlayback: true,
-                                          cacheWidth: 32,
-                                          cacheHeight: 18,
-                                        ),
-                                  child: Text(metadata?.name ?? ''),
-                                  onPressed: () =>
-                                      _createFile(data, isTextBased: true),
-                                );
-                              }).toList() ??
-                              [],
-                          child: Text(
-                            AppLocalizations.of(context).createRawNote,
-                          ),
-                        ),
-                      ),
-                      MenuItemButton(
-                        leadingIcon: const PhosphorIcon(
-                          PhosphorIconsLight.arrowSquareIn,
-                        ),
-                        onPressed: () async {
-                          final files = await pickImportFiles();
-                          if (files.isEmpty) return;
-
-                          final defaultTemplate =
-                              _settingsCubit.state.defaultTemplate;
-                          final templateFile = await _templateSystem
-                              .getDefaultFile(defaultTemplate);
-
-                          for (final file in files) {
-                            final (result, extension, nameWithoutExtension) =
-                                await readImportFile(file);
-                            var fileExtension = extension;
-
-                            if (fileExtension == 'bin') {
-                              // see https://github.com/LinwoodDev/Butterfly/issues/839
-                              fileExtension = '';
-                            }
-
-                            final importService = ImportService(
-                              context,
-                              storage: _remote,
-                              path: _locationController.text,
-                              useDefaultStorage: false,
-                            );
-                            final importResult = await importService.load(
-                              data: result,
-                              type: fileExtension,
-                              document:
-                                  templateFile?.createDocument(
-                                    name: nameWithoutExtension,
-                                  ) ??
-                                  DocumentDefaults.createDocument(
-                                    name: nameWithoutExtension,
-                                  ),
-                              preserveEncrypted: true,
-                            );
-                            if (importResult == null) {
-                              continue;
-                            }
-                            final noteFile = importResult.file;
-                            final note = noteFile == null
-                                ? await importResult.export()
-                                : null;
-
-                            var docName =
-                                note?.name ?? noteFile?.display()?.name;
-                            if (docName == null || docName.trim().isEmpty) {
-                              docName = nameWithoutExtension;
-                            }
-                            if (docName.trim().isEmpty) {
-                              docName = null;
-                            } else {
-                              docName = sanitizeExportFileName(docName);
-                            }
-
-                            final bytes = noteFile == null
-                                ? note!.exportAsStream()
-                                : Stream.value(noteFile.data);
-                            final newFile = await _documentSystem
-                                .createFileStreamWithName(
-                                  bytes,
-                                  directory: _locationController.text,
-                                  name: docName,
-                                  suffix: '.bfly',
-                                );
-
-                            if (files.length == 1 && context.mounted) {
-                              _onFileTap(newFile);
-                            }
-                          }
-                        },
-                        child: Text(AppLocalizations.of(context).import),
-                      ),
-                      if (settings.hasFlag('collaboration'))
-                        MenuItemButton(
-                          leadingIcon: const PhosphorIcon(
-                            PhosphorIconsLight.shareNetwork,
-                          ),
-                          child: Text(AppLocalizations.of(context).connect),
-                          onPressed: () => showDialog(
-                            context: context,
-                            builder: (context) => ConnectCollaborationDialog(),
-                          ),
-                        ),
-                    ],
+                    menuChildren: _buildCreateMenuChildren(context, settings),
                     builder: (context, controller, child) =>
                         FloatingActionButton.small(
                           heroTag: null,
@@ -1202,7 +1562,7 @@ class FilesViewState extends State<FilesView> {
       return;
     }
     await openFile(context, widget.collapsed, location);
-    if (!widget.collapsed) {
+    if (mounted && !widget.collapsed) {
       reloadFileSystem();
     }
   }
@@ -1240,7 +1600,7 @@ class FilesViewState extends State<FilesView> {
         }
         return metadataCache.putIfAbsent(
           data,
-          () => displayConnectionNoteFile(_remote, data)?.getMetadata(),
+          () => data.load()?.getMetadata(),
         );
       }
 

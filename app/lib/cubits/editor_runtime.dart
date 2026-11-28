@@ -16,7 +16,6 @@ import 'package:butterfly/selections/selection.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/editor_session.dart';
 import 'package:butterfly/cubits/transform.dart';
-import 'package:butterfly/services/network.dart';
 import 'package:butterfly/services/logger.dart';
 import 'package:butterfly/helpers/xml.dart';
 import 'package:butterfly_api/butterfly_api.dart';
@@ -38,7 +37,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:image/image.dart' as img;
 import 'package:lw_file_system/lw_file_system.dart';
-import 'package:material_leap/helpers.dart';
 import 'package:synchronized/synchronized.dart';
 import 'package:xml/xml.dart';
 
@@ -50,25 +48,6 @@ part 'document_save.dart';
 part 'editor_view.dart';
 
 Uint8List _exportTextNote(NoteData note) => note.exportAsTextBytes();
-
-void _sendNetworkingState(
-  EditorController controller, {
-  List<Renderer<dynamic>>? foregrounds,
-  Offset? cursor,
-}) {
-  cursor ??= controller.inputCubit.state.lastPosition ?? Offset.zero;
-  controller.networkingService.sendUser(
-    NetworkingUser(
-      cursor: controller.transformCubit.state.localToGlobal(cursor).toPoint(),
-      foreground:
-          (foregrounds ?? controller.toolCubit.state.getAllForegrounds(false))
-              .map((e) => e.element)
-              .whereType<PadElement>()
-              .toList(),
-      name: controller.networkingService.userName,
-    ),
-  );
-}
 
 enum SaveState { saved, saving, unsaved, absoluteRead }
 

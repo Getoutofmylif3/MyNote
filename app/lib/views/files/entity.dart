@@ -5,7 +5,7 @@ import 'package:butterfly/api/reveal.dart';
 import 'package:butterfly/api/save.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/dialogs/file_system/move.dart';
-import 'package:butterfly/services/sync.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/views/files/grid.dart';
 import 'package:butterfly/views/files/list.dart';
 import 'package:butterfly/visualizer/asset.dart';
@@ -300,7 +300,26 @@ class _FileEntityItemState extends State<FileEntityItem>
                 selected: widget.selected,
                 onSelectedChanged: widget.onSelected,
                 thumbnail: thumbnail,
-                actionButton: button,
+                actionButton: IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: AppLocalizations.of(context).actions,
+                  icon: PhosphorIcon(
+                    PhosphorIconsLight.caretDown,
+                    size: 16,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? MyNoteDesign.onBlue
+                        : MyNoteDesign.textPrimary,
+                  ),
+                  onPressed: () {
+                    if (controller.isOpen) {
+                      controller.close();
+                    } else {
+                      controller.open();
+                    }
+                  },
+                ),
               )
             : FileEntityListTile(
                 modifiedText: modifiedText,
@@ -368,11 +387,7 @@ _FileDetails? _getFileDetails(
 ) {
   if (file == null) return null;
   final encrypted = file.isEncrypted();
-  final display =
-      showThumbnails ||
-          encrypted && readConnectionEncryptionPassword(remote) != null
-      ? displayConnectionNoteFile(remote, file)
-      : null;
+  final display = showThumbnails ? file.load() : null;
   final metadata = display?.getMetadata();
   final thumbnail = metadata == null ? null : display?.getThumbnail();
   return (
@@ -411,7 +426,6 @@ class ContextFileRegion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final syncService = context.read<SyncService>();
     return ContextRegion(
       tooltip: AppLocalizations.of(context).actions,
       menuChildren: [
@@ -440,15 +454,6 @@ class ContextFileRegion extends StatelessWidget {
               textDirection: .ltr,
             ),
             child: Text(AppLocalizations.of(context).revealInFileExplorer),
-          ),
-        if (remote is RemoteStorage)
-          FileSyncStatusButton(
-            remote: remote! as RemoteStorage,
-            location: entity.location,
-            directory: entity is FileSystemDirectory,
-            menu: true,
-            syncService: syncService,
-            settingsCubit: settingsCubit,
           ),
         BlocBuilder<SettingsCubit, ButterflySettings>(
           builder: (context, state) {
@@ -524,8 +529,14 @@ class ContextFileRegion extends StatelessWidget {
           ),
         MenuItemButton(
           onPressed: onDelete,
-          leadingIcon: const PhosphorIcon(PhosphorIconsLight.trash),
-          child: Text(AppLocalizations.of(context).delete),
+          leadingIcon: const PhosphorIcon(
+            PhosphorIconsLight.trash,
+            color: MyNoteDesign.danger,
+          ),
+          child: Text(
+            AppLocalizations.of(context).delete,
+            style: const TextStyle(color: MyNoteDesign.danger),
+          ),
         ),
       ],
       builder: builder,

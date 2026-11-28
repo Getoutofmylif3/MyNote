@@ -28,11 +28,6 @@ dependencies:
   butterfly_api:
     path: ../api
   flutter_svg: ^2.3.0
-  svg_normalizer:
-    git:
-      url: https://github.com/LinwoodDev/dart_pkgs.git
-      ref: 4af814c72f8fb9ff0ebf8c87afda9934b8f5df08
-      path: packages/svg_normalizer
   flutter_bloc: ^9.1.1
   intl: ^0.20.3
   path_provider: ^2.1.6
@@ -51,21 +46,15 @@ dependencies:
   xml: ^7.0.1
   collection: ^1.19.1
   bloc_concurrency: ^0.3.0
-  camera: ^0.12.1
-  camera_windows: ^0.3.0
   window_manager: ^0.5.2
-  flex_color_scheme: ^9.0.0
   json_annotation: ^4.12.0
   freezed_annotation: ^3.1.0
   http: ^1.6.0
-  flutter_secure_storage: ^11.2.0
   rxdart: ^0.28.0
   archive: ^4.3.0
   animations: ^3.0.0
-  connectivity_plus: ^7.3.2
   cross_file: ^0.3.5+5
   args: ^2.7.0
-  reorderable_grid: ^1.0.13
   perfect_freehand: ^2.5.2+1
   settings_leap:
     git:
@@ -82,26 +71,6 @@ dependencies:
       url: https://github.com/LinwoodDev/dart_pkgs.git
       ref: 2d7125970fbb336802f47feac32fc6b16cfdb8bd
       path: packages/lw_sysapi
-  networker:
-    git:
-      url: https://github.com/LinwoodDev/dart_pkgs.git
-      ref: f7ba7bc32a37ffb5e8b5f63a3b1fbbb32e567c28
-      path: packages/networker/networker
-  networker_socket:
-    git:
-      url: https://github.com/LinwoodDev/dart_pkgs.git
-      ref: da60928e30f783a68e2daa48911f76b67c730c09
-      path: packages/networker/networker_socket
-  networker_crypto:
-    git:
-      url: https://github.com/LinwoodDev/dart_pkgs.git
-      ref: da60928e30f783a68e2daa48911f76b67c730c09
-      path: packages/networker/networker_crypto
-  swamp_api:
-    git:
-      url: https://github.com/LinwoodDev/Swamp.git
-      ref: 7ac51e6e369070cb0dbabe16364bef4ec52bda35
-      path: api
   lw_file_system:
     git:
       url: https://github.com/LinwoodDev/dart_pkgs.git
@@ -112,9 +81,6 @@ dependencies:
       url: https://github.com/LinwoodDev/dart_pkgs.git
       ref: 401cae032d1d5fb24bde61fae5bdd63d55bb5102
       path: packages/keybinder
-  flutter_localized_locales: ^2.0.5
-  cryptography_flutter_plus: ^3.2.0
-  dynamic_color: ^2.1.0
   popover:
     git:
       url: https://github.com/CodeDoctorDE/popover.git
@@ -122,27 +88,10 @@ dependencies:
   markdown: ^7.3.1
   image: ^4.10.1
   one_dollar_unistroke_recognizer: ^1.3.5
-  onenote_parser:
-    git:
-      url: https://github.com/LinwoodDev/dart_pkgs.git
-      ref: dcccf14111b0305bd1c5051a0e5ae0ed78af4439
-      path: packages/onenote_parser
   web: ^1.1.1
-  cryptography_plus: ^3.0.0
-  barcode:
-    git:
-      url: https://github.com/CodeDoctorDE/dart_barcode.git
-      ref: 2963366e1c22df033e9674e801a0ca0a18ec6cfd
-      path: barcode
-  network_info_plus: ^8.2.2
-  flutter_math_fork: ^0.7.4
   synchronized: ^3.4.2
   pdfrx: ^3.0.2
-  talker_flutter: ^5.1.20
-  talker: ^5.1.20
-  talker_bloc_logger: ^5.1.20
   html: ^0.15.7
-  #flutter_native_splash: ^2.4.7
   material_ui: ^1.8.0
 dev_dependencies:
   integration_test:
@@ -167,32 +116,11 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
-  fonts:
-    - family: Noto Sans Arabic
-      fonts:
-        - asset: fonts/NotoSansArabic-Variable.ttf
-    - family: Comfortaa
-      fonts:
-        - asset: fonts/Comfortaa-Variable.ttf
-    - family: Roboto
-      fonts:
-        - asset: fonts/Roboto-Variable.ttf
-        - asset: fonts/Roboto-Italic-Variable.ttf
-          style: italic
   assets:
-    - images/banner.png
-    - images/banner.svg
-    - images/file.ico
     - images/file.png
     - images/logo.png
-    - images/logo.svg
-    - images/nightly.png
-    - images/nightly.svg
     - templates/
     - defaults/
-    - fonts/Comfortaa-LICENSE.txt
-    - fonts/Roboto-LICENSE.txt
-    - fonts/NotoSansArabic-LICENSE.txt
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg
@@ -221,11 +149,11 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/custom-fonts/#from-packages
 msix_config:
-  display_name: Linwood Butterfly
-  publisher_display_name: Linwood Development
-  identity_name: LinwoodDevelopment.linwood-butterfly
+  display_name: MyNote
+  publisher_display_name: MyNote
+  identity_name: MyNote.App
   logo_path: images/logo.png
-  capabilities: internetClientServer, webcam, documentsLibrary
-  languages: en-us, af, ar, ca, cs, da, de, el, es, fi, fr, he, hi, hu, id, it, ja, ko, nl, no, pl, pt-br, pt, ro, ru, sr-Latn, sv, th, tr, uk, vi, zh-Hans, zh-Hant
-  file_extension: .bfly, .tbfly, .pdf, .jpg, .jpeg, .png, .gif, .bmp, .ico, .md, .one, .onepkg
+  capabilities: documentsLibrary
+  languages: vi
+  file_extension: .bfly, .tbfly, .pdf, .jpg, .jpeg, .png, .webp
   install_certificate: false

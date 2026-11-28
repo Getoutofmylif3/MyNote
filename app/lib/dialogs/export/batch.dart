@@ -2,10 +2,11 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:butterfly/api/open.dart';
 import 'package:butterfly/bloc/document_bloc.dart';
+import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/dialogs/delete.dart';
 import 'package:butterfly/helpers/async.dart';
+import 'package:butterfly/helpers/notebook.dart';
 import 'package:butterfly/services/batch_export.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
 import 'package:butterfly_api/butterfly_api.dart';
@@ -45,8 +46,27 @@ Future<void> showExportDialog(
       rotation: transform.rotation,
     ),
   );
-  final items = areas != null && areas.isNotEmpty
-      ? source.fromPreset(ExportPreset(areas: areas))
+  List<AreaPreset>? effectiveAreas = areas;
+  if ((effectiveAreas == null || effectiveAreas.isEmpty) &&
+      format == .pdf &&
+      context.read<SettingsCubit>().state.notebookMode) {
+    final notebookAreas = <AreaPreset>[];
+    for (final (_, pageName) in state.data.getPagesWithNames()) {
+      final page = pageName == state.pageName
+          ? state.page
+          : state.data.getPage(pageName);
+      if (page == null) continue;
+      final frame = findNotebookPageArea(page);
+      if (frame != null) {
+        notebookAreas.add(AreaPreset(page: pageName, area: frame));
+      }
+    }
+    if (notebookAreas.isNotEmpty) {
+      effectiveAreas = notebookAreas;
+    }
+  }
+  final items = effectiveAreas != null && effectiveAreas.isNotEmpty
+      ? source.fromPreset(ExportPreset(areas: effectiveAreas))
       : options == null
       ? null
       : [

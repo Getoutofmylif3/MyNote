@@ -1,2 +1,2 @@
-const kNavigatorDrawerWidth = 350.0;
-const kNavigationRailWidth = 72.0;
+const kNavigatorDrawerWidth = 300.0;
+const kNavigationRailWidth = 56.0;

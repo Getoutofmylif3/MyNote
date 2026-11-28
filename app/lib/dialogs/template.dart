@@ -1,14 +1,10 @@
-import 'dart:math' show Point;
-
 import 'package:archive/archive.dart';
 import 'package:butterfly/actions/new.dart';
-import 'package:butterfly/api/open.dart';
 import 'package:butterfly/api/file_system.dart';
 import 'package:butterfly/api/save.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/models/defaults.dart';
 import 'package:butterfly/visualizer/tool.dart';
-import 'package:butterfly/widgets/connection_button.dart';
 import 'package:butterfly/widgets/file_name_pattern_field.dart';
 import 'package:butterfly/widgets/option_button.dart';
 import 'package:butterfly_api/butterfly_api.dart';
@@ -22,7 +18,6 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../bloc/document_bloc.dart';
 import '../widgets/editable_list_tile.dart';
-import 'area/init.dart';
 import 'delete.dart';
 import 'pages.dart';
 
@@ -118,18 +113,6 @@ class _TemplateDialogState extends State<TemplateDialog> {
         tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
       ),
       headerActions: [
-        IconButton(
-          icon: const PhosphorIcon(PhosphorIconsLight.sealQuestion),
-          tooltip: AppLocalizations.of(context).help,
-          onPressed: () => openHelp(['templates']),
-        ),
-        ConnectionButton(
-          currentRemote: _templateSystem.storage?.identifier ?? '',
-          onChanged: (value) {
-            _templateSystem = _fileSystem.buildTemplateSystem(value);
-            load();
-          },
-        ),
         MenuAnchor(
           menuChildren: [
             MenuItemButton(
@@ -784,17 +767,12 @@ class _TemplateDetailsView extends StatefulWidget {
 }
 
 class _TemplateDetailsViewState extends State<_TemplateDetailsView> {
-  bool _createArea = false;
-  AreaConfig? _areaConfig;
-
   @override
   Widget build(BuildContext context) {
     final metadata =
         widget.template.getMetadata() ??
         FileMetadata(type: NoteFileType.template);
     final info = widget.template.getInfo();
-    final hasTemplateAreas =
-        widget.template.getFirstPage()?.areas.isNotEmpty ?? false;
     final thumbnail = context.read<SettingsCubit>().state.showThumbnails
         ? widget.template.getThumbnail()
         : null;
@@ -857,55 +835,8 @@ class _TemplateDetailsViewState extends State<_TemplateDetailsView> {
       ),
     ];
 
-    Widget buildAreaConfig() {
-      return ExpansionTile(
-        leading: IgnorePointer(
-          child: Checkbox(value: _createArea, onChanged: (_) {}),
-        ),
-        title: Text(AppLocalizations.of(context).createAreas),
-        initiallyExpanded: _createArea,
-        onExpansionChanged: (value) {
-          setState(() {
-            _createArea = value;
-          });
-        },
-        children: [
-          const SizedBox(height: 4),
-          AreasInitializationView(
-            showPosition: false,
-            insideDocument: false,
-            scrollable: false,
-            initialName: AppLocalizations.of(context).areaIndex(1),
-            onChanged: (config) {
-              _areaConfig = config;
-            },
-          ),
-        ],
-      );
-    }
-
     void handleCreate() {
-      Area? area;
-      if (_createArea) {
-        if (_areaConfig == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(AppLocalizations.of(context).error)),
-          );
-          return;
-        }
-        var name = _areaConfig!.name;
-        if (name.isEmpty) {
-          name = AppLocalizations.of(context).area;
-        }
-        area = Area(
-          name: name,
-          width: _areaConfig!.width,
-          height: _areaConfig!.height,
-          position: const Point(0, 0),
-          isInitial: true,
-        );
-      }
-      widget.onOpen?.call(area);
+      widget.onOpen?.call(null);
     }
 
     if (!widget.scrollable) {
@@ -917,9 +848,6 @@ class _TemplateDetailsViewState extends State<_TemplateDetailsView> {
               child: Column(children: details),
             ),
           ),
-          const SizedBox(height: 8),
-          const Divider(),
-          if (!hasTemplateAreas) buildAreaConfig(),
           if (widget.onOpen != null)
             Padding(
               padding: const EdgeInsets.only(top: 8.0),
@@ -960,9 +888,6 @@ class _TemplateDetailsViewState extends State<_TemplateDetailsView> {
                     ),
                     const SizedBox(height: 8),
                     ...details,
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    if (!hasTemplateAreas) buildAreaConfig(),
                   ],
                 ),
               ),

@@ -129,7 +129,13 @@ void _paintRenderers(
       );
       continue;
     }
-    canvas.saveLayer(_groupBounds(group), Paint());
+    final isHighlighterGroup =
+        !foreground && group.every((r) => r.isHighlighter);
+    canvas.saveLayer(
+      _groupBounds(group),
+      Paint()
+        ..blendMode = isHighlighterGroup ? BlendMode.multiply : BlendMode.srcOver,
+    );
     for (final groupedRenderer in group) {
       _paintRenderer(
         canvas,
@@ -155,8 +161,10 @@ class ForegroundPainter extends CustomPainter {
   final DocumentInfo info;
   final List<Renderer> renderers;
   final CameraTransform transform;
+  final CameraTransform Function()? transformProvider;
   final Selection? selection;
   final NavigatorPosition navigatorPosition;
+  final List<Renderer> Function()? liveRenderers;
 
   ForegroundPainter(
     this.renderers,
@@ -167,30 +175,44 @@ class ForegroundPainter extends CustomPainter {
     this.transform = const CameraTransform(),
     this.selection,
     this.navigatorPosition = .left,
-  ]);
+    Listenable? repaint,
+    this.liveRenderers,
+    this.transformProvider,
+  ]) : super(repaint: repaint);
 
   @override
   void paint(Canvas canvas, Size size) {
     final sel = selection;
-    if (renderers.isEmpty && sel == null) return;
-    transform.applyToCanvas(canvas);
+    final live = liveRenderers?.call();
+    final hasLive = live != null && live.isNotEmpty;
+    if (renderers.isEmpty && !hasLive && sel == null) return;
+    final activeTransform = transformProvider?.call() ?? transform;
+    canvas.save();
+    activeTransform.applyToCanvas(canvas);
+    final allRenderers = hasLive ? [...renderers, ...live] : renderers;
     _paintRenderers(
       canvas,
       size,
       document,
       page,
       info,
-      transform,
+      activeTransform,
       colorScheme,
-      renderers,
+      allRenderers,
       foreground: true,
     );
     if (sel is ElementSelection) {
-      _drawSelection(canvas, size, sel);
+      _drawSelection(canvas, size, sel, activeTransform);
     }
+    canvas.restore();
   }
 
-  void _drawSelection(Canvas canvas, Size size, ElementSelection selection) {
+  void _drawSelection(
+    Canvas canvas,
+    Size size,
+    ElementSelection selection,
+    CameraTransform activeTransform,
+  ) {
     final rect = selection.expandedRect;
     if (rect == null) return;
     // Don't allow drawing outside the bounds of the viewport.
@@ -199,7 +221,7 @@ class ForegroundPainter extends CustomPainter {
     if (navigatorPosition == .left) {
       viewport = viewport.translate(kNavigationRailWidth, 0);
     }
-    final bounds = transform.localToGlobalRect(viewport);
+    final bounds = activeTransform.localToGlobalRect(viewport);
     final intersection = rect.intersect(bounds);
     if (intersection.isEmpty) return;
     canvas.drawRRect(
@@ -207,19 +229,21 @@ class ForegroundPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..color = colorScheme.primary
-        ..strokeWidth = 5 / transform.size,
+        ..strokeWidth = 5 / activeTransform.size,
     );
   }
 
   @override
   bool shouldRepaint(ForegroundPainter oldDelegate) =>
       oldDelegate.renderers != renderers ||
-      oldDelegate.transform != transform ||
+      (transformProvider == null && oldDelegate.transform != transform) ||
       oldDelegate.selection != selection ||
       oldDelegate.colorScheme != colorScheme;
 }
 
 class ViewPainter extends CustomPainter {
+  static final Paint _imagePaint = Paint()..filterQuality = FilterQuality.medium;
+
   final NoteData document;
   final DocumentPage page;
   final DocumentInfo info;
@@ -227,8 +251,14 @@ class ViewPainter extends CustomPainter {
   final bool renderBackground, renderBaked, renderBakedLayers;
   final CameraViewport cameraViewport;
   final CameraTransform transform;
+  final CameraTransform Function()? transformProvider;
   final ColorScheme? colorScheme;
   final Set<String>? invisibleLayers;
+  final Rect? notebookPageRect;
+  final bool isNotebookFramed;
+  final bool showCanvasGuide;
+  final bool isDark;
+  final Color? backdropColor;
 
   const ViewPainter(
     this.document,
@@ -243,30 +273,106 @@ class ViewPainter extends CustomPainter {
     required this.cameraViewport,
     this.colorScheme,
     this.transform = const CameraTransform(),
+    this.transformProvider,
+    this.notebookPageRect,
+    this.isNotebookFramed = false,
+    this.showCanvasGuide = false,
+    this.isDark = false,
+    this.backdropColor,
   });
+
+  void _paintNotebookShadow(Canvas canvas, Rect pageScreenRect) {
+    // Cheap multi-layer elevation drop shadow (zero GPU MaskFilter.blur pass).
+    final baseAlpha = isDark ? 0.16 : 0.05;
+    final p1 = Paint()..color = Colors.black.withValues(alpha: baseAlpha * 0.55);
+    final p2 = Paint()..color = Colors.black.withValues(alpha: baseAlpha * 0.85);
+    final p3 = Paint()..color = Colors.black.withValues(alpha: baseAlpha * 1.15);
+    canvas.drawRect(pageScreenRect.inflate(6).shift(const Offset(0, 4)), p1);
+    canvas.drawRect(pageScreenRect.inflate(3).shift(const Offset(0, 2.5)), p2);
+    canvas.drawRect(pageScreenRect.inflate(1).shift(const Offset(0, 1.5)), p3);
+  }
+
+  void _paintNotebookBorder(Canvas canvas, Rect pageScreenRect) {
+    final borderPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..color = isDark ? const Color(0xFF333844) : const Color(0xFFD9DEE8);
+    canvas.drawRect(pageScreenRect, borderPaint);
+  }
+
+  void _paintNotebookCanvasGuide(Canvas canvas, Rect pageScreenRect) {
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25
+      ..color = (isDark ? Colors.white : const Color(0xFF2E5A9E))
+          .withValues(alpha: 0.32);
+    const dashLength = 8.0;
+    const gapLength = 6.0;
+    final path = Path();
+    void addDashedLine(Offset start, Offset end) {
+      final total = (end - start).distance;
+      if (total <= 0) return;
+      final dir = (end - start) / total;
+      var dist = 0.0;
+      while (dist < total) {
+        final next = (dist + dashLength).clamp(0.0, total);
+        final p0 = start + dir * dist;
+        final p1 = start + dir * next;
+        path.moveTo(p0.dx, p0.dy);
+        path.lineTo(p1.dx, p1.dy);
+        dist += dashLength + gapLength;
+      }
+    }
+
+    addDashedLine(pageScreenRect.topLeft, pageScreenRect.topRight);
+    addDashedLine(pageScreenRect.topRight, pageScreenRect.bottomRight);
+    addDashedLine(pageScreenRect.bottomRight, pageScreenRect.bottomLeft);
+    addDashedLine(pageScreenRect.bottomLeft, pageScreenRect.topLeft);
+    canvas.drawPath(path, paint);
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
+    final activeTransform = transformProvider?.call() ?? transform;
+    final pageScreenRect = notebookPageRect != null
+        ? activeTransform.globalToLocalRect(notebookPageRect!)
+        : null;
+    final clipToNotebook = isNotebookFramed && pageScreenRect != null;
+
     if (renderBackground) {
-      canvas.drawColor(Colors.white, BlendMode.src);
+      if (clipToNotebook) {
+        if (backdropColor != null) {
+          canvas.drawColor(backdropColor!, BlendMode.src);
+        }
+        _paintNotebookShadow(canvas, pageScreenRect);
+        canvas.save();
+        canvas.clipRect(pageScreenRect);
+        canvas.drawRect(
+          pageScreenRect,
+          Paint()..color = Colors.white,
+        );
+      } else {
+        canvas.drawColor(Colors.white, BlendMode.src);
+      }
     }
+
     canvas.save();
-    transform.applyToCanvas(canvas);
+    activeTransform.applyToCanvas(canvas);
     if (renderBackground) {
       for (final e in cameraViewport.backgrounds) {
-        e.build(canvas, size, document, page, info, transform, colorScheme);
+        e.build(
+          canvas,
+          size,
+          document,
+          page,
+          info,
+          activeTransform,
+          colorScheme,
+        );
       }
     }
     final belowLayerImage = cameraViewport.belowLayerImage;
     final bakedRect = cameraViewport.toRect();
-    // Use fast bilinear filtering while actively zooming/sliding, medium at rest.
-    final isActivelyScaling =
-        transform.friction != null ||
-        (cameraViewport.scale - transform.size).abs() >
-            cameraViewport.scale * 0.02;
-    final imagePaint = Paint()
-      ..filterQuality =
-          isActivelyScaling ? FilterQuality.low : FilterQuality.medium;
     if (renderBakedLayers && belowLayerImage != null) {
       canvas.drawImageRect(
         belowLayerImage,
@@ -277,13 +383,13 @@ class ViewPainter extends CustomPainter {
           ),
         ),
         bakedRect,
-        imagePaint,
+        _imagePaint,
       );
     }
     final areaRect = currentArea?.rect;
-    final areaSelectionWidth = 5 / transform.size;
+    final areaSelectionWidth = 5 / activeTransform.size;
     if (areaRect != null) {
-      final visibleRect = transform.localToGlobalRect(Offset.zero & size);
+      final visibleRect = activeTransform.localToGlobalRect(Offset.zero & size);
       final currentAreaColor = currentArea?.color?.toColor();
       final paint = Paint()
         ..style = PaintingStyle.stroke
@@ -315,14 +421,19 @@ class ViewPainter extends CustomPainter {
             Size(image.width.toDouble(), image.height.toDouble()),
           ),
           bakedRect,
-          imagePaint,
+          _imagePaint,
         );
       } catch (_) {}
     }
+    final screenDocRect = activeTransform.localToGlobalRect(Offset.zero & size);
     final renderers = cameraViewport.visibleUnbakedElements.where((renderer) {
       final state = cameraViewport.rendererStates[renderer.id];
-      return !(invisibleLayers?.contains(renderer.layer) ?? false) &&
-          state != .hidden;
+      if ((invisibleLayers?.contains(renderer.layer) ?? false) ||
+          state == .hidden) {
+        return false;
+      }
+      final bounds = renderer.expandedRect;
+      return bounds == null || bounds.overlaps(screenDocRect);
     });
     _paintRenderers(
       canvas,
@@ -330,7 +441,7 @@ class ViewPainter extends CustomPainter {
       document,
       page,
       info,
-      transform,
+      activeTransform,
       colorScheme,
       renderers,
     );
@@ -345,10 +456,17 @@ class ViewPainter extends CustomPainter {
           ),
         ),
         bakedRect,
-        imagePaint,
+        _imagePaint,
       );
     }
     canvas.restore();
+
+    if (renderBackground && clipToNotebook) {
+      canvas.restore();
+      _paintNotebookBorder(canvas, pageScreenRect);
+    } else if (renderBackground && showCanvasGuide && pageScreenRect != null) {
+      _paintNotebookCanvasGuide(canvas, pageScreenRect);
+    }
   }
 
   @override
@@ -360,12 +478,17 @@ class ViewPainter extends CustomPainter {
         renderBackground != oldDelegate.renderBackground ||
         renderBaked != oldDelegate.renderBaked ||
         renderBakedLayers != oldDelegate.renderBakedLayers ||
-        transform != oldDelegate.transform ||
+        (transformProvider == null && transform != oldDelegate.transform) ||
         !identical(cameraViewport, oldDelegate.cameraViewport) ||
         (!identical(invisibleLayers, oldDelegate.invisibleLayers) &&
             !setEquals(invisibleLayers, oldDelegate.invisibleLayers)) ||
         !identical(currentArea, oldDelegate.currentArea) ||
-        colorScheme != oldDelegate.colorScheme;
+        colorScheme != oldDelegate.colorScheme ||
+        notebookPageRect != oldDelegate.notebookPageRect ||
+        isNotebookFramed != oldDelegate.isNotebookFramed ||
+        showCanvasGuide != oldDelegate.showCanvasGuide ||
+        isDark != oldDelegate.isDark ||
+        backdropColor != oldDelegate.backdropColor;
     return shouldRepaint;
   }
 }

@@ -14,7 +14,6 @@ import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../api/save.dart';
-import '../../widgets/connection_button.dart';
 import 'pack.dart';
 import 'widgets.dart';
 
@@ -74,11 +73,6 @@ class _PacksDialogState extends State<PacksDialog> {
           title: Text(loc.packs),
           clipBehavior: .antiAlias,
           headerActions: [
-            IconButton(
-              icon: const PhosphorIcon(PhosphorIconsLight.sealQuestion),
-              tooltip: loc.help,
-              onPressed: () => openHelp(['pack']),
-            ),
             MenuAnchor(
               menuChildren: [
                 MenuItemButton(
@@ -99,16 +93,6 @@ class _PacksDialogState extends State<PacksDialog> {
                 icon: const PhosphorIcon(PhosphorIconsLight.export),
                 tooltip: loc.export,
               ),
-            ),
-            ConnectionButton(
-              currentRemote: _storage?.identifier ?? '',
-              onChanged: (value) {
-                setState(() {
-                  _storage = value;
-                  _packSystem = _fileSystem.buildPackSystem(value);
-                  _packsFuture = _getPacks();
-                });
-              },
             ),
           ],
           leading: IconButton.outlined(

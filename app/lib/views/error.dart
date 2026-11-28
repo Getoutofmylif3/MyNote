@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class ErrorPage extends StatelessWidget {
   final String message;
@@ -72,13 +71,6 @@ class ErrorPage extends StatelessWidget {
                     Row(
                       mainAxisAlignment: .center,
                       children: [
-                        OutlinedButton(
-                          onPressed: () => launchUrl(
-                            Uri.https('go.linwood.dev', '/butterfly/report'),
-                          ),
-                          child: Text(AppLocalizations.of(context).report),
-                        ),
-                        const SizedBox(width: 8),
                         ElevatedButton(
                           onPressed: () {
                             final router = GoRouter.of(context);

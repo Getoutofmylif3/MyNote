@@ -82,6 +82,12 @@ android {
 
     buildTypes {
         release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             // Use your release keystore if available, fall back to debug key
             signingConfig = if (System.getenv("GENERATE_LEAP_UNSIGNED_BUILD") == "1") {
                 null

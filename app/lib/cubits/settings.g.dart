@@ -228,7 +228,7 @@ _ButterflySettings _$ButterflySettingsFromJson(Map json) => _ButterflySettings(
   penOnlyInput: json['penOnlyInput'] as bool?,
   showPenOnlyToggle: json['showPenOnlyToggle'] as bool? ?? true,
   inputGestures: json['inputGestures'] as bool? ?? true,
-  design: json['design'] as String? ?? '',
+  design: json['design'] as String? ?? kDefaultDesignName,
   bannerVisibility:
       $enumDecodeNullable(
         _$BannerVisibilityEnumMap,
@@ -388,6 +388,14 @@ _ButterflySettings _$ButterflySettingsFromJson(Map json) => _ButterflySettings(
           ?.map((e) => PackAssetLocation.fromJson(e as Map))
           .toList() ??
       const [],
+  notebookMode: json['notebookMode'] as bool? ?? false,
+  notebookPaperPreset: json['notebookPaperPreset'] as String? ?? 'a4',
+  notebookLandscape: json['notebookLandscape'] as bool? ?? false,
+  notebookPaperTemplate: json['notebookPaperTemplate'] as String? ?? 'plain',
+  notebookCameraMargin:
+      (json['notebookCameraMargin'] as num?)?.toDouble() ?? 24.0,
+  showNotebookFrameInCanvas:
+      json['showNotebookFrameInCanvas'] as bool? ?? true,
 );
 
 Map<String, dynamic> _$ButterflySettingsToJson(
@@ -477,6 +485,12 @@ Map<String, dynamic> _$ButterflySettingsToJson(
   'showNavigatorPreviews': instance.showNavigatorPreviews,
   'bringMovedElementsToFront': instance.bringMovedElementsToFront,
   'favoriteTools': instance.favoriteTools.map((e) => e.toJson()).toList(),
+  'notebookMode': instance.notebookMode,
+  'notebookPaperPreset': instance.notebookPaperPreset,
+  'notebookLandscape': instance.notebookLandscape,
+  'notebookPaperTemplate': instance.notebookPaperTemplate,
+  'notebookCameraMargin': instance.notebookCameraMargin,
+  'showNotebookFrameInCanvas': instance.showNotebookFrameInCanvas,
 };
 
 const _$ThemeModeEnumMap = {

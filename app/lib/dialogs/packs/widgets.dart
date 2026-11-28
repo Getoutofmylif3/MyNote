@@ -6,10 +6,8 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 enum PackSection {
   general(PhosphorIconsLight.gear),
-  components(PhosphorIconsLight.puzzlePiece),
   styles(PhosphorIconsLight.pencilCircle),
   palettes(PhosphorIconsLight.palette),
-  textures(PhosphorIconsLight.imageSquare),
   fonts(PhosphorIconsLight.textAa),
   toolbars(PhosphorIconsLight.toolbox),
   tools(PhosphorIconsLight.paintRoller);
@@ -22,10 +20,8 @@ enum PackSection {
     final loc = AppLocalizations.of(context);
     return switch (this) {
       general => loc.general,
-      components => loc.components,
       styles => loc.styles,
       palettes => loc.palettes,
-      textures => loc.textures,
       fonts => loc.fonts,
       toolbars => loc.toolbars,
       tools => loc.tools,
@@ -34,10 +30,8 @@ enum PackSection {
 
   int count(NoteData pack) => switch (this) {
     general => 0,
-    components => pack.getComponents().length,
     styles => pack.getStyles().length,
     palettes => pack.getPalettes().length,
-    textures => pack.getTextures().length,
     fonts => pack.getFonts().length,
     toolbars => pack.getToolbars().length,
     tools => pack.getToolPresets().length,

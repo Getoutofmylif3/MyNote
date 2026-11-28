@@ -7,9 +7,7 @@ import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/transform.dart';
 import 'package:butterfly/dialogs/constraints.dart';
 import 'package:butterfly/dialogs/password.dart';
-import 'package:butterfly/dialogs/texture.dart';
 import 'package:butterfly/dialogs/export/thumbnail.dart';
-import 'package:butterfly/helpers/point.dart';
 import 'package:butterfly/settings/display_calibration.dart';
 import 'package:butterfly/services/display_calibration.dart';
 import 'package:butterfly_api/butterfly_api.dart';
@@ -17,8 +15,6 @@ import 'package:butterfly/renderers/renderer.dart';
 import 'package:butterfly/visualizer/tool.dart';
 import 'package:butterfly/visualizer/preset.dart';
 import 'package:butterfly/visualizer/property.dart';
-import 'package:butterfly/widgets/area_size_picker.dart';
-import 'package:butterfly/widgets/aspect_ratio_input.dart';
 import 'package:butterfly/widgets/color_field.dart';
 import 'package:butterfly/widgets/texture_paint_field.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
@@ -35,35 +31,24 @@ part 'elements/image.dart';
 part 'elements/text.dart';
 part 'elements/pdf.dart';
 part 'elements/pen.dart';
-part 'elements/polygon.dart';
 part 'elements/shape.dart';
 part 'elements/table.dart';
 part 'elements/svg.dart';
 
-part 'tools/barcode.dart';
 part 'tools/asset.dart';
 part 'tools/tool.dart';
 part 'tools/hand.dart';
-part 'tools/area.dart';
 part 'tools/eraser.dart';
-part 'tools/grid.dart';
 part 'tools/label.dart';
-part 'tools/laser.dart';
 part 'tools/select.dart';
 part 'tools/pen.dart';
-part 'tools/polygon.dart';
 part 'tools/ruler.dart';
 part 'tools/shape.dart';
 part 'tools/table.dart';
-part 'tools/stamp.dart';
-part 'tools/texture.dart';
-part 'tools/spacer.dart';
 
 part 'properties/property.dart';
 part 'properties/pen.dart';
-part 'properties/polygon.dart';
 
-part 'area.dart';
 part 'document.dart';
 
 abstract class Selection<T> {
@@ -79,9 +64,6 @@ abstract class Selection<T> {
     }
     if (selected is Tool) {
       return ToolSelection<Tool>.from(selected) as Selection<T>;
-    }
-    if (selected is Area) {
-      return AreaSelection([selected]) as Selection<T>;
     }
     if (selected is EditorController) {
       return DocumentSelection(selected) as Selection<T>;

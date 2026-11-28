@@ -16,10 +16,6 @@ import 'package:lw_file_system/lw_file_system.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'connection_encryption.dart';
-
-export 'connection_encryption.dart';
-
 Uint8List encodeNoteData(NoteData data) =>
     Uint8List.fromList(data.exportAsBytes());
 NoteData decodeNoteData(Uint8List data) => .fromData(data);
@@ -139,15 +135,11 @@ Future<NoteData?> loadFileSystemNoteData(
   try {
     final asset = await documentSystem.getAsset(file.location.path);
     if (asset is FileSystemFile<NoteFile>) {
-      final data = asset.data == null
-          ? null
-          : loadConnectionNoteFile(documentSystem.storage, asset.data!);
+      final data = asset.data?.load();
       if (data?.isValid ?? false) return data;
     }
   } catch (_) {}
-  final data = file.data == null
-      ? null
-      : loadConnectionNoteFile(documentSystem.storage, file.data!);
+  final data = file.data?.load();
   return data?.isValid ?? false ? data : null;
 }
 
@@ -351,10 +343,6 @@ class ButterflyFileSystem {
       _documentConfig,
       onEncode: encodeNoteFile,
       onDecode: decodeNoteFile,
-      onCreate:
-          storage is RemoteStorage && storage.isConnectionEncryptionEnabled
-          ? (data) => addConnectionPasswordToNoteFile(storage, data)
-          : null,
       storage: storage,
       useAndroidSaf: true,
     );
@@ -384,8 +372,7 @@ class ButterflyFileSystem {
     final system = TypedKeyFileSystem.build(
       _templateConfig,
       onEncode: encodeNoteData,
-      onDecode: (data) => decodeConnectionNoteData(storage, data),
-      onCreate: (data) => addConnectionPasswordToNoteData(storage, data),
+      onDecode: decodeNoteData,
       storage: _cacheAllStorage(storage, _templateConfig.variant),
       useAndroidSaf: true,
     );
@@ -408,8 +395,7 @@ class ButterflyFileSystem {
     final system = TypedKeyFileSystem.build(
       _packConfig,
       onEncode: encodeNoteData,
-      onDecode: (data) => decodeConnectionNoteData(storage, data),
-      onCreate: (data) => addConnectionPasswordToNoteData(storage, data),
+      onDecode: decodeNoteData,
       storage: _cacheAllStorage(storage, _packConfig.variant),
       useAndroidSaf: true,
     );

@@ -124,51 +124,148 @@ class RendererCubit(
   Listenable get repaint => _repaint;
 
   final delayedBakeRunner = CoalescedAsyncRunner(
-    delay: const Duration(milliseconds: 100),
+    delay: const Duration(milliseconds: 350),
   );
   EditorController? _controller;
   StreamSubscription<CameraTransform>? _transformSubscription;
   Timer? _transformVisibilityTimer;
   Timer? _zoomSettleTimer;
+  Timer? _panSettleTimer;
+  int _activeCameraGestures = 0;
   bool _isZoomInteracting = false;
+  bool _isPanInteracting = false;
+  bool _hadZoomDuringGesture = false;
   _RendererSpatialIndex? _spatialIndex;
   List<Renderer<PadElement>>? _indexedRenderers;
   Set<Renderer<PadElement>>? _indexedUnbaked;
+  Rect? _cachedContentRect;
   bool _useDirectRendering = kIsWeb && !kIsWasm;
 
   bool get isZoomInteracting => _isZoomInteracting;
+  bool get isPanInteracting => _isPanInteracting;
+  bool get isCameraInteracting =>
+      _activeCameraGestures > 0 ||
+      _isZoomInteracting ||
+      _isPanInteracting ||
+      (_controller?.transformCubit.state.friction != null);
 
-  void notifyZoomInteraction() {
-    _isZoomInteracting = true;
+  bool _shouldUseLivePdfRendering(List<Renderer<PadElement>> visibleElements) {
+    if (_useDirectRendering) return true;
+    if (visibleElements.length > 400) return false;
+    return visibleElements.any((e) => e is PdfRenderer);
+  }
+
+  void beginCameraInteraction() {
+    _activeCameraGestures++;
     delayedBakeRunner.cancel();
+    _panSettleTimer?.cancel();
+    _panSettleTimer = null;
     _zoomSettleTimer?.cancel();
-    _zoomSettleTimer = Timer(const Duration(milliseconds: 220), () async {
-      _zoomSettleTimer = null;
-      _isZoomInteracting = false;
-      final controller = _controller;
-      final bloc = controller?.activeDocumentBloc;
-      final docState = controller?.activeDocumentState;
-      if (controller == null || controller.isClosed || docState == null) return;
-      if (_useDirectRendering) {
-        final visible = state.cameraViewport.visibleElements;
-        final transform = controller.transformCubit.state;
-        final viewSize = state.cameraViewport.toSize();
-        await Future.wait(
+    _zoomSettleTimer = null;
+  }
+
+  void endCameraInteraction() {
+    if (_activeCameraGestures > 0) {
+      _activeCameraGestures--;
+    }
+    if (_activeCameraGestures > 0) return;
+    if (_hadZoomDuringGesture) {
+      _hadZoomDuringGesture = false;
+      notifyZoomInteraction(settleDelay: const Duration(milliseconds: 70));
+    } else if (_isPanInteracting) {
+      notifyPanInteraction(settleDelay: const Duration(milliseconds: 70));
+    }
+  }
+
+  Future<void> _settleCameraInteraction({required bool checkScaleDivergence}) async {
+    final controller = _controller;
+    if (controller == null || controller.isClosed || isClosed) return;
+    if (_activeCameraGestures > 0 ||
+        controller.transformCubit.state.friction != null) {
+      notifyPanInteraction();
+      return;
+    }
+    _isPanInteracting = false;
+    _isZoomInteracting = false;
+    final bloc = controller.activeDocumentBloc;
+    final docState = controller.activeDocumentState;
+    if (docState == null) return;
+    await updateVisibleElements(controller, bloc);
+    if (controller.isClosed || isClosed || isCameraInteracting) return;
+    final transform = controller.transformCubit.state;
+    final currentViewport = state.cameraViewport;
+    final visible = currentViewport.visibleElements;
+    final viewSize =
+        currentViewport.viewportSize ?? currentViewport.toRealSize();
+    if (checkScaleDivergence) {
+      final scaleDiverged =
+          currentViewport.baked &&
+          currentViewport.scale > 0 &&
+          (transform.size - currentViewport.scale).abs() >
+              currentViewport.scale * 0.08;
+      if (!_useDirectRendering &&
+          (scaleDiverged || _shouldUseLivePdfRendering(visible)) &&
+          currentViewport.baked &&
+          visible.length <= 400) {
+        setViewport(currentViewport.unbake());
+      }
+    }
+    if (visible.isNotEmpty) {
+      unawaited(
+        Future.wait(
           visible.map(
             (e) => Future.sync(
               () => e.updateView(controller, docState, transform, viewSize),
             ),
           ),
-        );
-        if (!controller.isClosed && !isClosed) {
-          _repaint.refresh();
-        }
-        return;
-      }
-      _repaint.refresh();
-      if (bloc != null && !bloc.isClosed) {
-        bloc.delayedBake();
-      }
+        ).then((_) {
+          if (!controller.isClosed && !isClosed) {
+            _repaint.refresh();
+          }
+        }),
+      );
+    }
+    _repaint.refresh();
+    if (!_shouldUseLivePdfRendering(visible) &&
+        bloc != null &&
+        !bloc.isClosed &&
+        !isCameraInteracting) {
+      bloc.delayedBake();
+    }
+  }
+
+  void notifyPanInteraction({
+    Duration settleDelay = const Duration(milliseconds: 140),
+  }) {
+    _isPanInteracting = true;
+    delayedBakeRunner.cancel();
+    _panSettleTimer?.cancel();
+    if (_activeCameraGestures > 0) {
+      _panSettleTimer = null;
+      return;
+    }
+    _panSettleTimer = Timer(settleDelay, () async {
+      _panSettleTimer = null;
+      await _settleCameraInteraction(checkScaleDivergence: false);
+    });
+  }
+
+  void notifyZoomInteraction({
+    Duration settleDelay = const Duration(milliseconds: 160),
+  }) {
+    _isZoomInteracting = true;
+    if (_activeCameraGestures > 0) {
+      _hadZoomDuringGesture = true;
+    }
+    delayedBakeRunner.cancel();
+    _zoomSettleTimer?.cancel();
+    if (_activeCameraGestures > 0) {
+      _zoomSettleTimer = null;
+      return;
+    }
+    _zoomSettleTimer = Timer(settleDelay, () async {
+      _zoomSettleTimer = null;
+      await _settleCameraInteraction(checkScaleDivergence: true);
     });
   }
 
@@ -180,9 +277,17 @@ class RendererCubit(
   void bindController(EditorController controller) {
     _controller = controller;
     _transformSubscription?.cancel();
-    _transformSubscription = controller.transformCubit.stream.listen((_) {
-      // Update visibility even while the camera is moving continuously.
-      _transformVisibilityTimer ??= Timer(const Duration(milliseconds: 16), () {
+    _transformSubscription = controller.transformCubit.stream.listen((
+      transform,
+    ) {
+      if (transform.friction != null) {
+        notifyPanInteraction();
+      }
+      final throttle = isCameraInteracting
+          ? const Duration(milliseconds: 64)
+          : const Duration(milliseconds: 24);
+      // Update visibility while camera is moving without saturating every frame.
+      _transformVisibilityTimer ??= Timer(throttle, () {
         _transformVisibilityTimer = null;
         if (!controller.isClosed) {
           updateVisibleElements(controller, controller.activeDocumentBloc);
@@ -201,14 +306,17 @@ class RendererCubit(
 
     if (!identical(currentViewport, newViewport) &&
         currentViewport != newViewport) {
-      controller.toolCubit.state.handler.onViewportUpdated(
-        currentViewport,
-        newViewport,
-      );
-      controller.toolCubit.state.temporaryHandler?.onViewportUpdated(
-        currentViewport,
-        newViewport,
-      );
+      scheduleMicrotask(() {
+        if (controller.isClosed || isClosed) return;
+        controller.toolCubit.state.handler.onViewportUpdated(
+          currentViewport,
+          newViewport,
+        );
+        controller.toolCubit.state.temporaryHandler?.onViewportUpdated(
+          currentViewport,
+          newViewport,
+        );
+      });
     }
 
     currentViewport.disposeImages(except: newViewport);
@@ -282,6 +390,35 @@ class RendererCubit(
     _spatialIndex = null;
     _indexedRenderers = null;
     _indexedUnbaked = null;
+    _cachedContentRect = null;
+  }
+
+  Rect? get cachedContentRect {
+    final existing = _cachedContentRect;
+    if (existing != null) return existing;
+    final all = _indexedRenderers ?? renderers;
+    if (all.isEmpty) {
+      _cachedContentRect = Rect.zero;
+      return Rect.zero;
+    }
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = double.negativeInfinity;
+    var maxY = double.negativeInfinity;
+    for (final renderer in all) {
+      final rect = renderer.expandedRect;
+      if (rect != null) {
+        minX = min(minX, rect.left);
+        minY = min(minY, rect.top);
+        maxX = max(maxX, rect.right);
+        maxY = max(maxY, rect.bottom);
+      }
+    }
+    final computed = minX == double.infinity
+        ? Rect.zero
+        : Rect.fromLTRB(minX, minY, maxX, maxY);
+    _cachedContentRect = computed;
+    return computed;
   }
 
   void _retainSpatialIndex(
@@ -416,10 +553,11 @@ class RendererCubit(
     final unbaked = state.cameraViewport.unbakedElements;
 
     final rect = getViewportRect(controller.transformCubit);
+    final preloadRect = rect.inflate(max(rect.width, rect.height) * 0.55);
     final currentVisible = state.cameraViewport.visibleElements;
     final currentVisibleUnbaked = state.cameraViewport.visibleUnbakedElements;
 
-    final visible = visibleRenderers(rect);
+    final visible = visibleRenderers(preloadRect);
     final visibleUnbaked = visible.where(_indexedUnbaked!.contains).toList();
 
     final viewport = state.cameraViewport;
@@ -441,7 +579,10 @@ class RendererCubit(
             return !exposed.isEmpty && !rectContains(cache, exposed);
           })) {
         await unbake(controller, docState, unbakedElements: _indexedRenderers);
-        if (!controller.isClosed && !bloc.isClosed && !_isZoomInteracting) {
+        if (!controller.isClosed &&
+            !bloc.isClosed &&
+            !isCameraInteracting &&
+            !_shouldUseLivePdfRendering(visible)) {
           bloc.delayedBake();
         }
         return;
@@ -466,7 +607,8 @@ class RendererCubit(
       if (!controller.isClosed &&
           bloc != null &&
           !bloc.isClosed &&
-          !_isZoomInteracting) {
+          !isCameraInteracting &&
+          !_shouldUseLivePdfRendering(visible)) {
         bloc.delayedBake();
       }
     }
@@ -541,7 +683,7 @@ class RendererCubit(
     bool reset = false,
     bool testTransform = false,
   }) {
-    if (_isZoomInteracting && !reset) return Future.value();
+    if (isCameraInteracting && !reset) return Future.value();
     return delayedBakeRunner.schedule(() async {
     final newTransform = controller.transformCubit.state;
     final viewport = state.cameraViewport;
@@ -685,15 +827,17 @@ class RendererCubit(
     final currentLayer = blocState.currentLayer;
     List<Renderer<PadElement>> visibleElements;
     final oldVisible = cameraViewport.visibleElements;
+    final preloadRect = rect.inflate(max(rect.width, rect.height) * 0.55);
     if (reset) {
-      visibleElements = rendererCubit.visibleRenderers(rect);
+      visibleElements = rendererCubit.visibleRenderers(preloadRect);
     } else {
       final oldVisibleSet = oldVisible.toSet();
       visibleElements = List.from(oldVisible)
         ..addAll(
           cameraViewport.unbakedElements.where(
             (renderer) =>
-                !oldVisibleSet.contains(renderer) && renderer.isVisible(rect),
+                !oldVisibleSet.contains(renderer) &&
+                renderer.isVisible(preloadRect),
           ),
         );
     }
@@ -725,6 +869,14 @@ class RendererCubit(
               await e.updateView(controller, blocState, renderTransform, size),
         ),
       );
+    }
+
+    // Render PDF viewports directly from GPU textures without full-screen
+    // picture.toImage baking: eliminates 40MB+ bake stalls and blurry zoom cache.
+    if (_shouldUseLivePdfRendering(visibleElements)) {
+      useDirectRendering(visibleElements);
+      _repaint.refresh();
+      return;
     }
 
     // Wait one frame
@@ -769,7 +921,7 @@ class RendererCubit(
                 unbakedElements: currentLayerElements,
                 visibleElements: visibleElements,
               )
-            : cameraViewport,
+            : cameraViewport.copyWith(rendererStates: allRendererStates),
         renderBackground: false,
         renderBaked: false,
         renderBakedLayers: false,
@@ -779,6 +931,16 @@ class RendererCubit(
       final picture = recorder.endRecording();
       try {
         newImage = await picture.toImage(imageWidth, imageHeight);
+        if (newImage.width != imageWidth || newImage.height != imageHeight) {
+          newImage.dispose();
+          newImage = null;
+          _useDirectRendering = true;
+          talker.warning(
+            'Viewport bake image clamped (${imageWidth}x$imageHeight); switching to direct rendering',
+          );
+          useDirectRendering(visibleElements);
+          return;
+        }
       } catch (error, stackTrace) {
         _useDirectRendering = true;
         talker.warning(
@@ -878,18 +1040,20 @@ class RendererCubit(
       if (!identical(aboveLayerImage, oldAbove)) {
         aboveLayerImage?.dispose();
       }
-      Future.microtask(() async {
-        final latestState = controller.activeDocumentState;
-        if (latestState == null) return;
-        await bake(
-          controller,
-          latestState,
-          viewportSize: viewportSize,
-          pixelRatio: pixelRatio,
-          reset: reset,
-          resetAllLayers: resetAllLayers,
-        );
-      });
+      if (!isCameraInteracting) {
+        Future.microtask(() async {
+          final latestState = controller.activeDocumentState;
+          if (latestState == null || isCameraInteracting) return;
+          await bake(
+            controller,
+            latestState,
+            viewportSize: viewportSize,
+            pixelRatio: pixelRatio,
+            reset: reset,
+            resetAllLayers: resetAllLayers,
+          );
+        });
+      }
       return;
     }
 
@@ -1221,13 +1385,20 @@ class RendererCubit(
   }) async {
     final rendererCubit = this;
     final transformCubit = controller.transformCubit;
-    rendererCubit._invalidateSpatialIndex();
     final elementsToCheck = unbakedElements ?? rendererCubit.renderers;
+    rendererCubit._retainSpatialIndex(elementsToCheck, elementsToCheck);
     final rect = rendererCubit.getViewportRect(transformCubit);
+    final preloadRect = rect.inflate(max(rect.width, rect.height) * 0.55);
+    final visible =
+        rendererCubit._spatialIndex != null &&
+            identical(elementsToCheck, rendererCubit._indexedRenderers)
+        ? rendererCubit._spatialIndex!.query(elementsToCheck, preloadRect)
+        : elementsToCheck.where((e) => e.isVisible(preloadRect)).toList();
     final oldViewport = rendererCubit.state.cameraViewport;
     final newViewport = oldViewport.unbake(
-      unbakedElements: unbakedElements,
-      visibleElements: elementsToCheck.where((e) => e.isVisible(rect)).toList(),
+      unbakedElements: elementsToCheck,
+      visibleElements: visible,
+      visibleUnbakedElements: visible,
       backgrounds: backgrounds,
     );
     rendererCubit.setViewport(newViewport);
@@ -1424,7 +1595,12 @@ class RendererCubit(
     _transformVisibilityTimer = null;
     _zoomSettleTimer?.cancel();
     _zoomSettleTimer = null;
+    _panSettleTimer?.cancel();
+    _panSettleTimer = null;
+    _activeCameraGestures = 0;
+    _hadZoomDuringGesture = false;
     _isZoomInteracting = false;
+    _isPanInteracting = false;
     _controller = null;
     delayedBakeRunner.cancel();
     await delayedBakeRunner.disposeAndWait();
@@ -1444,7 +1620,12 @@ class RendererCubit(
     _transformVisibilityTimer = null;
     _zoomSettleTimer?.cancel();
     _zoomSettleTimer = null;
+    _panSettleTimer?.cancel();
+    _panSettleTimer = null;
+    _activeCameraGestures = 0;
+    _hadZoomDuringGesture = false;
     _isZoomInteracting = false;
+    _isPanInteracting = false;
     _controller = null;
     _repaint.dispose();
     return super.close();

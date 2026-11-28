@@ -75,6 +75,19 @@ class AsyncResource<T extends Object> {
   T? get value => _value;
   bool get ownsValue => _ownsValue;
 
+  /// Synchronously sets [value], canceling pending async work and releasing any
+  /// previously owned value without waiting for a microtask/frame boundary.
+  void setValue(T value) {
+    _runner.cancel();
+    final previous = _value;
+    final owned = _ownsValue;
+    _value = value;
+    _ownsValue = true;
+    if (owned && previous != null && !identical(previous, value)) {
+      _disposeValue(previous);
+    }
+  }
+
   Future<void> load(
     Future<T?> Function(CancelableOperation<void> operation) loader, {
     void Function(Object error, StackTrace stackTrace)? onError,

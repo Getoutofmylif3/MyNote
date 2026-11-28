@@ -5,8 +5,10 @@ import 'package:butterfly/bloc/document_bloc.dart';
 import 'package:butterfly/cubits/editor_controller.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/transform.dart';
+import 'package:butterfly/helpers/notebook.dart';
 import 'package:butterfly/services/display_calibration.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/widgets/fading_view.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -202,6 +204,7 @@ class _ZoomViewState extends State<ZoomView> {
             ZoomPanelControls controls,
             double zoomStep,
             double rotationStep,
+            bool notebookMode,
           })
         >(
           (cubit) => (
@@ -210,6 +213,7 @@ class _ZoomViewState extends State<ZoomView> {
             controls: cubit.state.zoomPanelControls,
             zoomStep: ZoomAction.step(cubit.state),
             rotationStep: cubit.state.rotationStep,
+            notebookMode: cubit.state.notebookMode,
           ),
         );
     final fullScreen = context.select<WindowCubit, bool>(
@@ -221,10 +225,17 @@ class _ZoomViewState extends State<ZoomView> {
     final hideUi = context.select<EditorInputCubit, HideState>(
       (cubit) => cubit.state.hideUi,
     );
-    final transform = context
-        .select<TransformCubit, ({double size, double rotation})>(
-          (cubit) => (size: cubit.state.size, rotation: cubit.state.rotation),
+    final transformQuantized = context
+        .select<TransformCubit, ({int sizeStep, int rotationStep})>(
+          (cubit) => (
+            sizeStep: (cubit.state.size * 200).round(),
+            rotationStep: (cubit.state.rotation * 360 / pi).round(),
+          ),
         );
+    final transform = (
+      size: transformQuantized.sizeStep / 200.0,
+      rotation: transformQuantized.rotationStep * pi / 360.0,
+    );
     if (!loaded ||
         settings.visibility == CameraControlsVisibility.hidden ||
         fullScreen ||
@@ -235,9 +246,10 @@ class _ZoomViewState extends State<ZoomView> {
     final reference = displayZoom(context, listen: true);
     final l10n = AppLocalizations.of(context);
     final colorScheme = Theme.of(context).colorScheme;
-    return FadingView(
-      autoHide: settings.visibility.isTemporary(widget.isMobile),
-      activityKey: (transform, reference),
+    return RepaintBoundary(
+      child: FadingView(
+        autoHide: settings.visibility.isTemporary(widget.isMobile),
+        activityKey: (transformQuantized, reference),
       child: IconButtonTheme(
         data: IconButtonThemeData(
           style: IconButton.styleFrom(
@@ -246,14 +258,57 @@ class _ZoomViewState extends State<ZoomView> {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
-        child: Card(
+        child: Container(
           margin: widget.edgeAttached ? const EdgeInsets.all(8) : null,
+          decoration: BoxDecoration(
+            color: Theme.of(context).brightness == Brightness.dark
+                ? MyNoteDesign.surfaceDark
+                : MyNoteDesign.surfaceLight,
+            borderRadius: const BorderRadius.all(
+              Radius.circular(MyNoteDesign.cardRadius),
+            ),
+            boxShadow: MyNoteDesign.floatingPillShadow,
+          ),
           child: Padding(
             padding: const EdgeInsets.all(8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (settings.rotation != RotationDisplay.hidden &&
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Thu phóng',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Tooltip(
+                      message: 'Ẩn thanh thu phóng',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () => context
+                            .read<SettingsCubit>()
+                            .changeCameraControlsVisibility(
+                              CameraControlsVisibility.hidden,
+                            ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: PhosphorIcon(
+                            PhosphorIconsLight.x,
+                            size: 16,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (!settings.notebookMode &&
+                    settings.rotation != RotationDisplay.hidden &&
                     (settings.rotation == RotationDisplay.always ||
                         transform.rotation.abs() > 1e-6 ||
                         _rotationFocused ||
@@ -324,10 +379,43 @@ class _ZoomViewState extends State<ZoomView> {
                   onChanged: _zoom,
                   onChangeEnd: (_) => _bake(),
                 ),
+                if (settings.notebookMode) ...[
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                      ),
+                      icon: const PhosphorIcon(
+                        PhosphorIconsLight.arrowsOutSimple,
+                        size: 16,
+                      ),
+                      label: const Text('Vừa trang'),
+                      onPressed: () {
+                        final state = context.read<DocumentBloc>().state;
+                        if (state is! DocumentLoadSuccess) return;
+                        final area = findNotebookPageArea(state.page);
+                        if (area == null) return;
+                        final controller = context.read<EditorController>();
+                        controller.transformCubit.fitToNotebookArea(
+                          area: area,
+                          runtime: controller,
+                        );
+                        _bake();
+                      },
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
         ),
+      ),
       ),
     );
   }

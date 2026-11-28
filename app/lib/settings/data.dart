@@ -9,7 +9,6 @@ import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/transform.dart';
 import 'package:butterfly/dialogs/template.dart';
 import 'package:butterfly/models/viewport.dart';
-import 'package:butterfly/visualizer/connection.dart';
 import 'package:butterfly/widgets/file_name_pattern_field.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -208,30 +207,6 @@ Future<void> changePath(
   }
   settingsCubit.changeDocumentPath(newPath);
 }
-
-Future<void> openSyncModeModal(BuildContext context) => showLeapBottomSheet(
-  context: context,
-  titleBuilder: (ctx) => Text(AppLocalizations.of(ctx).syncMode),
-  childrenBuilder: (ctx) {
-    final settingsCubit = context.read<SettingsCubit>();
-    void changeSyncMode(SyncMode syncMode) {
-      settingsCubit.changeSyncMode(syncMode);
-      Navigator.of(context).pop();
-    }
-
-    return [
-      ...SyncMode.values.map((syncMode) {
-        return ListTile(
-          title: Text(syncMode.getLocalizedName(context)),
-          leading: PhosphorIcon(syncMode.getIcon()),
-          selected: syncMode == settingsCubit.state.syncMode,
-          onTap: () => changeSyncMode(syncMode),
-        );
-      }),
-      const SizedBox(height: 32),
-    ];
-  },
-);
 
 /* 
   Future<void> _openIceServersModal(BuildContext context) {

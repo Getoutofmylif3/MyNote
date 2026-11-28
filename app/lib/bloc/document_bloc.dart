@@ -6,7 +6,6 @@ import 'dart:math';
 import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:butterfly/api/file_system.dart';
 import 'package:butterfly/cubits/editor_controller.dart';
-import 'package:butterfly/handlers/handler.dart';
 import 'package:butterfly/helpers/async.dart';
 import 'package:butterfly/helpers/point.dart';
 import 'package:butterfly/helpers/rect.dart';
@@ -27,11 +26,9 @@ import '../models/viewport.dart';
 import '../renderers/renderer.dart';
 import '../selections/selection.dart';
 import '../services/asset.dart';
-import '../services/network.dart';
+import '../services/tool_preferences.dart';
 
 part 'document_state.dart';
-
-enum ConnectionStatus { none, server, client }
 
 typedef ImportAssetSyncOptions = (
   NoteData data,
@@ -192,8 +189,6 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
 
   EditorController get editorController => _editorController!;
   TransformCubit get transformCubit => editorController.transformCubit;
-  NetworkingService? get networkingService =>
-      _editorController?.networkingService;
   Embedding? get embedding => _editorController?.saveCubit.state.embedding;
 
   factory DocumentBloc(
@@ -211,6 +206,9 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
     Set<String>? invisibleLayers,
   ]) {
     final resolvedAssetService = assetService ?? AssetService();
+    if (editorController.saveCubit.state.embedding == null) {
+      initial = GlobalToolPreferencesService.instance.applyToDocument(initial);
+    }
     editorController.saveCubit.setSaveState(
       location: location,
       absolute: absolute,
@@ -499,7 +497,7 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       final renderers = isOffscreen
           ? <Renderer<PadElement>>[]
           : elements.map((e) => Renderer.fromInstance(e, layer)).toList();
-      _savePageState(
+      return _savePageState(
         emit,
         state: current.copyWith(
           data: data,
@@ -828,13 +826,13 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       final current = state;
       if (current is! DocumentLoadSuccess) return;
       if (!(embedding?.editable ?? true)) return;
+      final tools = List<Tool>.from(current.info.tools)
+        ..add(event.tool.copyWith(id: event.tool.id ?? createUniqueId()));
+      GlobalToolPreferencesService.instance.saveTools(tools);
       _saveState(
         emit,
         state: current.copyWith(
-          info: current.info.copyWith(
-            tools: List.from(current.info.tools)
-              ..add(event.tool.copyWith(id: event.tool.id ?? createUniqueId())),
-          ),
+          info: current.info.copyWith(tools: tools),
         ),
       );
     });
@@ -852,49 +850,60 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       };
       Tool? updatedCurrent;
       Tool? updatedTemporary;
-      _saveState(
+      final updatedTools = List<Tool>.from(current.info.tools).mapIndexed((
+        index,
+        tool,
+      ) {
+        var updated = tool.id == null ? null : changedToolsById[tool.id];
+        if (updated == null) {
+          final selectionIndex = selection?.selected.indexWhere(
+            (selected) => identical(selected, tool),
+          );
+          if (selectionIndex != null &&
+              selectionIndex >= 0 &&
+              selectionIndex < changedTools.length) {
+            updated = changedTools[selectionIndex];
+          }
+        }
+        if (updated == null) {
+          final slot = GlobalToolPreferencesService.slotForTool(tool);
+          if (slot != null) {
+            final matched = changedTools.firstWhereOrNull(
+              (c) => GlobalToolPreferencesService.slotForTool(c) == slot,
+            );
+            if (matched != null) {
+              updated = tool.id != null
+                  ? matched.copyWith(id: tool.id)
+                  : matched;
+            }
+          }
+        }
+        if (updated == null) {
+          return tool;
+        }
+        selection = _updateSelection(selection, tool, updated);
+        final currentTool = editorController.toolCubit.state.handler.data;
+        if (currentTool is Tool &&
+            (currentTool.id != null && currentTool.id == tool.id ||
+                identical(currentTool, tool) ||
+                editorController.toolCubit.state.index == index)) {
+          updatedCurrent = updated;
+        }
+        final tempHandler = editorController.toolCubit.state.temporaryHandler;
+        if (tempHandler != null &&
+            (tempHandler.data.id != null && tempHandler.data.id == tool.id ||
+                identical(tempHandler.data, tool) ||
+                editorController.toolCubit.state.temporaryIndex == index)) {
+          updatedTemporary = updated;
+        }
+        return updated;
+      }).toList();
+      GlobalToolPreferencesService.instance.saveTools(changedTools);
+      GlobalToolPreferencesService.instance.saveTools(updatedTools);
+      await _saveState(
         emit,
         state: current.copyWith(
-          info: current.info.copyWith(
-            tools: List<Tool>.from(current.info.tools).mapIndexed((
-              index,
-              tool,
-            ) {
-              var updated = tool.id == null ? null : changedToolsById[tool.id];
-              if (updated == null) {
-                final selectionIndex = selection?.selected.indexWhere(
-                  (selected) => identical(selected, tool),
-                );
-                if (selectionIndex != null &&
-                    selectionIndex >= 0 &&
-                    selectionIndex < changedTools.length) {
-                  updated = changedTools[selectionIndex];
-                }
-              }
-              if (updated == null) {
-                return tool;
-              }
-              selection = _updateSelection(selection, tool, updated);
-              final currentTool = editorController.toolCubit.state.handler.data;
-              if (currentTool is Tool &&
-                  (currentTool.id != null && currentTool.id == tool.id ||
-                      identical(currentTool, tool) ||
-                      editorController.toolCubit.state.index == index)) {
-                updatedCurrent = updated;
-              }
-              final tempHandler =
-                  editorController.toolCubit.state.temporaryHandler;
-              if (tempHandler != null &&
-                  (tempHandler.data.id != null &&
-                          tempHandler.data.id == tool.id ||
-                      identical(tempHandler.data, tool) ||
-                      editorController.toolCubit.state.temporaryIndex ==
-                          index)) {
-                updatedTemporary = updated;
-              }
-              return updated;
-            }).toList(),
-          ),
+          info: current.info.copyWith(tools: updatedTools),
         ),
       );
       if (updatedCurrent != null) {
@@ -919,7 +928,7 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       if (selection != null) {
         editorController.toolCubit.changeSelection(selection);
       }
-    });
+    }, transformer: sequential());
     on<ToolsRemoved>((event, emit) {
       final current = state;
       if (current is! DocumentLoadSuccess) return;
@@ -949,14 +958,14 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       final current = state;
       if (current is! DocumentLoadSuccess) return;
       if (!(embedding?.editable ?? true)) return;
+      final tools = event.tools
+          .map((e) => e.copyWith(id: e.id ?? createUniqueId()))
+          .toList();
+      GlobalToolPreferencesService.instance.saveTools(tools);
       await _saveState(
         emit,
         state: current.copyWith(
-          info: current.info.copyWith(
-            tools: event.tools
-                .map((e) => e.copyWith(id: e.id ?? createUniqueId()))
-                .toList(),
-          ),
+          info: current.info.copyWith(tools: tools),
         ),
         updateIndex: true,
       );
@@ -1745,41 +1754,6 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       );
       _savePageState(emit, state: current.copyWith(page: currentDocument));
     });
-    on<PresentationModeEntered>((event, emit) {
-      final current = state;
-      if (current is! DocumentLoadSuccess) return;
-      final newState = DocumentPresentationState(
-        this,
-        current,
-        event.track,
-        event.fullScreen,
-        assetService: current.assetService,
-        pageName: current.pageName,
-        page: current.page,
-        metadata: current.metadata,
-        fileSystem: current.fileSystem,
-        windowCubit: current.windowCubit,
-        absolute: current.absolute,
-      );
-      editorController.toolCubit.updateHandler(
-        this,
-        editorController.rendererCubit,
-        newState.handler,
-      );
-      emit(newState);
-    });
-    on<PresentationModeExited>((event, emit) {
-      final current = state;
-      if (current is! DocumentPresentationState) return;
-      emit(current.oldState);
-      editorController.toolCubit.changeTool(editorController, this);
-      setFullScreen(current.fullScreen);
-    });
-    on<PresentationTick>((event, emit) {
-      final current = state;
-      if (current is! DocumentPresentationState) return;
-      emit(current.copyWith(frame: event.tick));
-    });
     on<AssetUpdated>((event, emit) {
       final current = state;
       if (current is! DocumentLoadSuccess) return;
@@ -1861,10 +1835,10 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
           : pages.firstOrNull ?? '';
       final page = data.getPage(pageName) ?? const DocumentPage();
       final metadata = data.getMetadata();
-      var info = data.getInfo() ?? state.info;
-      if (networkingService?.settings.syncToolbar == false) {
-        info = info.copyWith(tools: state.info.tools);
-      }
+      final rawInfo = data.getInfo() ?? state.info;
+      final info = embedding == null
+          ? GlobalToolPreferencesService.instance.applyToInfo(rawInfo)
+          : rawInfo;
       _saveState(
         emit,
         state: state.copyWith(
@@ -1886,16 +1860,6 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       );
       editorController.toolCubit.state.handler.onDocumentRestored(this);
     });
-  }
-
-  @override
-  void onTransition(
-    covariant Transition<ReplayEvent, DocumentState> transition,
-  ) {
-    if (transition.event is! DocumentEvent) {
-      networkingService?.testForInits(transition.nextState);
-    }
-    super.onTransition(transition);
   }
 
   Future<void> _savePageState(
@@ -2010,9 +1974,6 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       transformCubit.teleport(cameraPosition.toOffset(), cameraZoom);
     }
     emit(state);
-    if (oldState != null && oldState.pageName != state.pageName) {
-      networkingService?.onPageChanged();
-    }
     return editorController.stateChanged(
       state,
       this,
@@ -2028,15 +1989,6 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       updateIndex: updateIndex,
       documentChanged: documentChanged,
     );
-  }
-
-  @override
-  void onEvent(ReplayEvent event) {
-    super.onEvent(event);
-
-    if (event is DocumentEvent) {
-      networkingService?.onEvent(event);
-    }
   }
 
   Future<void> refresh({bool allowBake = true}) async {
@@ -2332,7 +2284,6 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
     bool isAutosave = false,
   }) async => await _editorController?.saveCubit.save(
     this,
-    _editorController!.networkingService,
     location: location,
     force: force,
     isAutosave: isAutosave,
@@ -2429,8 +2380,19 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
     for (final point in points.skip(1)) {
       bounds = bounds.expandToInclude(Rect.fromPoints(point, point));
     }
-    final candidates =
+    final rawCandidates =
         renderers ?? cubit.rendererCubit.visibleRenderers(bounds.inflate(1e-7));
+    if (rawCandidates.isEmpty) return {};
+    final collectionFilter = useCollection ? state.currentCollection : null;
+    final layerFilter = useLayer ? state.currentLayer : null;
+    final candidates = [
+      for (final renderer in rawCandidates)
+        if (!state.invisibleLayers.contains(renderer.layer) &&
+            (collectionFilter == null ||
+                renderer.element.collection == collectionFilter) &&
+            (layerFilter == null || renderer.layer == layerFilter))
+          renderer,
+    ];
     if (candidates.isEmpty) return {};
     transform ??= cubit.transformCubit.state;
     hitElementMode ??= HitElementMode.touchAnywhere;
@@ -2440,14 +2402,15 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
       candidates.map((e) => _SmallRenderer.fromRenderer(e)).toList(),
       points,
       transform.size,
-      useCollection ? state.currentCollection : null,
-      useLayer ? state.currentLayer : null,
+      collectionFilter,
+      layerFilter,
       hitElementMode,
     );
 
-    // Use synchronous execution for small element counts to avoid isolate overhead
+    // Use synchronous execution for typical candidate counts to avoid isolate
+    // marshalling stalls on interactive tools like the eraser.
     final Set<int> result;
-    if (candidates.length < 100) {
+    if (candidates.length < 500) {
       result = _executeRayCastPolygon(params);
     } else {
       result = await compute(_executeRayCastPolygon, params);
@@ -2455,18 +2418,16 @@ class DocumentBloc extends ReplayBloc<DocumentEvent, DocumentState> {
     return result.map((e) => candidates[e]).toSet();
   }
 
-  bool get canSendUndo =>
-      networkingService?.state is ClientNetworkState || canUndo;
+  bool get canSendUndo => canUndo;
 
-  bool get canSendRedo =>
-      networkingService?.state is ClientNetworkState || canRedo;
+  bool get canSendRedo => canRedo;
 
   void sendUndo() => _afterElementEdits(() {
-    if (canSendUndo && !(networkingService?.sendUndo() ?? false)) undo();
+    if (canSendUndo) undo();
   });
 
   void sendRedo() => _afterElementEdits(() {
-    if (canSendRedo && !(networkingService?.sendRedo() ?? false)) redo();
+    if (canSendRedo) redo();
   });
 
   void _afterElementEdits(VoidCallback action) {

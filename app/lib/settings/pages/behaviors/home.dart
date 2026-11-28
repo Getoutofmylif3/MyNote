@@ -88,7 +88,11 @@ final _behaviorsSettingsPage = SettingsLeapPage<ButterflySettings>(
           read: (state) => state.onStartup,
           write: (context, value) =>
               context.read<SettingsCubit>().changeStartupBehavior(value),
-          valueLabel: _startupBehaviorName,
+          valueLabel: (context, value) => switch (value) {
+            .openHomeScreen => 'Màn hình chính',
+            .openLastNote => 'Mở ghi chú gần nhất',
+            .openNewNote => 'Tạo ghi chú mới',
+          },
           valueDescription: (context, value) => switch (value) {
             .openHomeScreen => AppLocalizations.of(
               context,
@@ -108,14 +112,6 @@ final _behaviorsSettingsPage = SettingsLeapPage<ButterflySettings>(
               AppLocalizations.of(context).persistenceDocumentStatesDescription,
           icon: PhosphorIconsLight.database,
           onTap: _openPersistenceSettings,
-        ),
-        SettingsLeapActionSetting(
-          displayName: (context) =>
-              AppLocalizations.of(context).collaborationOptions,
-          hintBuilder: (context) =>
-              AppLocalizations.of(context).collaborationOptionsDescription,
-          icon: PhosphorIconsLight.chatTeardrop,
-          onTap: (context) => showCollaborationOptionsDialog(context),
         ),
         SettingsLeapBoolSetting(
           displayName: (context) =>

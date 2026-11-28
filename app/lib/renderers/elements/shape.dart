@@ -106,6 +106,10 @@ class ShapeRenderer extends Renderer<ShapeElement> {
     }
   }
 
+  bool get isHighlighter =>
+      element.property.paint.previewColor.a > 0 &&
+      element.property.paint.previewColor.a < 200;
+
   @override
   void build(
     Canvas canvas,
@@ -119,7 +123,7 @@ class ShapeRenderer extends Renderer<ShapeElement> {
   ]) {
     final shape = element.property.shape;
     final strokeWidth = element.property.strokeWidth;
-    final paint = _buildPaint();
+    final paint = _buildPaint(foreground: foreground);
     final drawRect = rect.inflate(-strokeWidth / 2);
     if (shape is RectangleShape) {
       // Percentage-based radius
@@ -166,10 +170,38 @@ class ShapeRenderer extends Renderer<ShapeElement> {
         _drawStyledPath(canvas, path, paint);
       }
     } else if (shape is LineShape) {
-      final path = Path()
-        ..moveTo(element.firstPosition.x, element.firstPosition.y)
-        ..lineTo(element.secondPosition.x, element.secondPosition.y);
-      _drawStyledPath(canvas, path, paint);
+      final p1 = Offset(element.firstPosition.x, element.firstPosition.y);
+      final p2 = Offset(element.secondPosition.x, element.secondPosition.y);
+      if (isHighlighter && element.property.strokeStyle == .solid && strokeWidth > 0) {
+        final fillPaint = _buildPaint(
+          style: PaintingStyle.fill,
+          foreground: foreground,
+        );
+        final delta = p2 - p1;
+        final len = delta.distance;
+        final radius = strokeWidth / 2;
+        if (len <= 0.001) {
+          canvas.drawCircle(p1, radius, fillPaint);
+        } else {
+          final angle = delta.direction;
+          canvas.save();
+          canvas.translate(p1.dx, p1.dy);
+          canvas.rotate(angle);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTRB(-radius, -radius, len + radius, radius),
+              Radius.circular(radius),
+            ),
+            fillPaint,
+          );
+          canvas.restore();
+        }
+      } else {
+        final path = Path()
+          ..moveTo(p1.dx, p1.dy)
+          ..lineTo(p2.dx, p2.dy);
+        _drawStyledPath(canvas, path, paint);
+      }
     } else if (shape is TriangleShape) {
       final points = _trianglePoints(drawRect, element);
       final path = Path()
@@ -184,7 +216,11 @@ class ShapeRenderer extends Renderer<ShapeElement> {
     }
   }
 
-  Paint _buildPaint({ElementPaint? paint, PaintingStyle? style}) {
+  Paint _buildPaint({
+    ElementPaint? paint,
+    PaintingStyle? style,
+    bool foreground = false,
+  }) {
     final renderer = paint == null ? _strokePaint : _fillPaint;
     final effectiveStyle = style ?? PaintingStyle.stroke;
     final bounds = effectiveStyle == .stroke ? expandedRect : rect;
@@ -193,6 +229,14 @@ class ShapeRenderer extends Renderer<ShapeElement> {
       bounds,
       style: effectiveStyle,
     );
+    if (paint == null && isHighlighter) {
+      if (foreground) {
+        result.color = result.color.withValues(alpha: min(result.color.a, 0.3));
+      } else {
+        // Multiply preserves dark PDF text underneath Draw & Hold straight highlights.
+        result.blendMode = BlendMode.multiply;
+      }
+    }
     return result
       ..strokeWidth = element.property.strokeWidth
       ..strokeCap = StrokeCap.round

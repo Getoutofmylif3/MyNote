@@ -12,56 +12,17 @@ class _GeneralBackgroundPropertiesView extends StatefulWidget {
 
 class _GeneralBackgroundPropertiesViewState
     extends State<_GeneralBackgroundPropertiesView> {
-  bool _showDark = false;
-  bool _initialized = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initialized) {
-      _showDark = Theme.of(context).brightness == .dark;
-      _initialized = true;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final patterns = PatternTemplate.values.where((element) {
-      if (_showDark) {
-        return element.background == .dark;
-      } else {
-        return element.background != .dark;
-      }
-    }).toList();
+    final patterns = PatternTemplate.values
+        .where((element) => element.background != .dark)
+        .toList();
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: SegmentedButton<bool>(
-            segments: [
-              ButtonSegment(
-                value: false,
-                label: Text(AppLocalizations.of(context).lightTheme),
-                icon: const Icon(PhosphorIconsLight.sun),
-              ),
-              ButtonSegment(
-                value: true,
-                label: Text(AppLocalizations.of(context).darkTheme),
-                icon: const Icon(PhosphorIconsLight.moon),
-              ),
-            ],
-            selected: {_showDark},
-            onSelectionChanged: (newSelection) {
-              setState(() {
-                _showDark = newSelection.first;
-              });
-            },
-          ),
-        ),
         Expanded(
           child: GridView(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            padding: const EdgeInsets.all(16),
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 200,
               childAspectRatio: 1.1,
@@ -71,11 +32,10 @@ class _GeneralBackgroundPropertiesViewState
             children: [
               ...patterns.map((template) {
                 return _BackgroundCard(
-                  title: template.getLocalizedName(context),
-                  image: AssetImage(template.asset),
+                  title: notebookPaperTemplateLabel(template),
+                  painter: PaperPatternPreviewPainter(template: template),
                   onTap: () {
-                    var created = template.create();
-                    widget.onChanged(Background.texture(texture: created));
+                    widget.onChanged(Background.texture(texture: template.create()));
                   },
                 );
               }),
@@ -158,47 +118,70 @@ class _BackgroundCard extends StatelessWidget {
   final String title;
   final ImageProvider? image;
   final Widget? icon;
+  final CustomPainter? painter;
   final VoidCallback onTap;
 
   const _BackgroundCard({
     required this.title,
     this.image,
     this.icon,
+    this.painter,
     required this.onTap,
-  }) : assert(image != null || icon != null);
+  }) : assert(image != null || icon != null || painter != null);
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: .antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(12)),
-        side: BorderSide.none,
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = ColorScheme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: const BorderRadius.all(
+        Radius.circular(MyNoteDesign.buttonRadius),
       ),
-      child: InkWell(
-        onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(4),
         child: Column(
-          crossAxisAlignment: .stretch,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AspectRatio(
-              aspectRatio: kThumbnailRatio,
-              child: image != null
-                  ? Image(image: image!, fit: .cover)
-                  : Center(child: icon),
-            ),
             Expanded(
-              child: Column(
-                mainAxisAlignment: .center,
-                children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleMedium,
-                    maxLines: 2,
-                    overflow: .ellipsis,
-                    textAlign: .center,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: MyNoteDesign.paperBg,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(MyNoteDesign.thumbnailRadius),
                   ),
-                ],
+                  border: Border.all(
+                    color: isDark
+                        ? colorScheme.outlineVariant
+                        : MyNoteDesign.dividerLight,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: isDark ? 0.25 : 0.08,
+                      ),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: painter != null
+                    ? CustomPaint(painter: painter, size: Size.infinite)
+                    : (image != null
+                        ? Image(image: image!, fit: BoxFit.cover)
+                        : Center(child: icon)),
               ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              style: TextTheme.of(context).bodyMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
             ),
           ],
         ),

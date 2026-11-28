@@ -33,49 +33,50 @@ sealed class ToolRuntimeState with _$ToolRuntimeState {
   ];
 }
 
+class _ForegroundRepaintNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
 class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
   this : super(initial ?? ToolRuntimeState(handler: HandHandler()));
 
+  final _ForegroundRepaintNotifier foregroundRepaint =
+      _ForegroundRepaintNotifier();
   final foregroundRefreshRunner = CoalescedAsyncRunner(delay: Duration.zero);
   final delayedForegroundRefreshRunner = CoalescedAsyncRunner(
-    delay: const Duration(milliseconds: 16),
+    delay: Duration.zero,
     restartDelay: false,
   );
   EditorController? _controller;
-  Timer? _networkingDebounceTimer;
   final Map<String, Handler<Tool>> _inactiveHandlers = {};
 
-  void bindController(EditorController controller) {
-    _controller = controller;
+  void notifyForegroundRepaint() {
+    if (!isClosed) foregroundRepaint.refresh();
   }
 
-  @override
-  void onChange(Change<ToolRuntimeState> change) {
-    super.onChange(change);
-    if (change.nextState.foregrounds != change.currentState.foregrounds ||
-        change.nextState.temporaryForegrounds !=
-            change.currentState.temporaryForegrounds) {
-      scheduleNetworkingState();
+  List<Renderer> getLiveForegrounds() {
+    final active = state.temporaryHandler ?? state.handler;
+    if (active is PenHandler) {
+      return active.liveForegroundRenderers;
     }
+    if (active is EraserHandler) {
+      return active.liveForegroundRenderers;
+    }
+    return const [];
   }
 
-  void scheduleNetworkingState({
-    List<Renderer<dynamic>>? foregrounds,
-    Offset? cursor,
-  }) {
-    final controller = _controller;
-    if (controller == null || controller.isClosed) return;
-    _networkingDebounceTimer?.cancel();
-    _networkingDebounceTimer = Timer(const Duration(milliseconds: 50), () {
-      if (!controller.isClosed) {
-        _sendNetworkingState(
-          controller,
-          foregrounds: foregrounds,
-          cursor: cursor,
-        );
-      }
-    });
+  bool get _shouldDeferBakeForActiveHandler {
+    final active = state.temporaryHandler ?? state.handler;
+    if (active is PenHandler) {
+      return active.isDrawing || active.hasPendingSubmissions;
+    }
+    if (active is EraserHandler) {
+      return active.isErasing;
+    }
+    return false;
   }
+
+  void bindController(EditorController controller) => _controller = controller;
 
   void replace(ToolRuntimeState state) => emit(state);
 
@@ -258,6 +259,10 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
   }
 
   void changeTemporaryHandlerMove(RendererCubit rendererCubit) {
+    if (state.temporaryHandler is HandHandler &&
+        state.temporaryState == TemporaryState.removeAfterRelease) {
+      return;
+    }
     setTemporaryTool(
       handler: HandHandler(),
       index: null,
@@ -638,6 +643,7 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
     DocumentBloc? bloc,
     TemporaryState temporaryState = .allowClick,
     bool force = false,
+    bool allowBake = true,
   }) async {
     bloc ??= context.read<DocumentBloc>();
     final blocState = bloc.state;
@@ -657,6 +663,7 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
       bloc: bloc,
       temporaryState: temporaryState,
       index: index,
+      allowBake: allowBake,
     );
   }
 
@@ -667,6 +674,7 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
     DocumentBloc? bloc,
     int? index,
     TemporaryState temporaryState = .allowClick,
+    bool allowBake = true,
   }) async {
     bloc ??= context.read<DocumentBloc>();
     final handler = Handler.fromTool(tool);
@@ -711,7 +719,9 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
       controller.rendererCubit.setRendererStates(
         temporaryRendererStates: handler.rendererStates,
       );
-      await controller.rendererCubit.bake(controller, blocState);
+      if (allowBake) {
+        await controller.rendererCubit.bake(controller, blocState);
+      }
     } else if (selectState == .toggle && index != null) {
       await toggleHandler(controller, bloc, index);
     }
@@ -834,16 +844,30 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
         }
         toggleableForegrounds[index] = foregrounds;
       }
-      setForegrounds(
-        temporaryForegrounds: temporaryForegrounds,
-        toggleableForegrounds: toggleableForegrounds,
-        foregrounds: foregrounds,
-        cursor: state.handler.cursor ?? MouseCursor.defer,
-        temporaryCursor: state.temporaryHandler?.cursor,
-      );
+      final nextCursor = state.handler.cursor ?? MouseCursor.defer;
+      final nextTempCursor = state.temporaryHandler?.cursor;
+      final foregroundsUnchanged =
+          foregrounds.isEmpty &&
+          state.foregrounds.isEmpty &&
+          (temporaryForegrounds == null || temporaryForegrounds.isEmpty) &&
+          (state.temporaryForegrounds == null ||
+              state.temporaryForegrounds!.isEmpty) &&
+          toggleableForegrounds.isEmpty &&
+          state.toggleableForegrounds.isEmpty &&
+          nextCursor == state.cursor &&
+          nextTempCursor == state.temporaryCursor;
+      if (!foregroundsUnchanged) {
+        setForegrounds(
+          temporaryForegrounds: temporaryForegrounds,
+          toggleableForegrounds: toggleableForegrounds,
+          foregrounds: foregrounds,
+          cursor: nextCursor,
+          temporaryCursor: nextTempCursor,
+        );
+      }
       final rendererCubit = controller.rendererCubit;
       final cacheInvalidated = _updateRendererStates(rendererCubit);
-      if (allowBake) {
+      if (allowBake && !_shouldDeferBakeForActiveHandler) {
         if (cacheInvalidated) {
           return rendererCubit.bake(controller, blocState, reset: true);
         }
@@ -934,22 +958,36 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
       );
     }
 
-    setForegrounds(
-      foregrounds: foregrounds,
-      temporaryForegrounds: temporaryForegrounds,
-      cursor: state.handler.cursor ?? MouseCursor.defer,
-      temporaryCursor: state.temporaryHandler?.cursor,
-    );
+    final nextCursor = state.handler.cursor ?? MouseCursor.defer;
+    final nextTempCursor = state.temporaryHandler?.cursor;
+    final foregroundsUnchanged =
+        foregrounds.isEmpty &&
+        state.foregrounds.isEmpty &&
+        (temporaryForegrounds == null || temporaryForegrounds.isEmpty) &&
+        (state.temporaryForegrounds == null ||
+            state.temporaryForegrounds!.isEmpty) &&
+        nextCursor == state.cursor &&
+        nextTempCursor == state.temporaryCursor;
+    if (!foregroundsUnchanged) {
+      setForegrounds(
+        foregrounds: foregrounds,
+        temporaryForegrounds: temporaryForegrounds,
+        cursor: nextCursor,
+        temporaryCursor: nextTempCursor,
+      );
+    }
     final rendererCubit = controller.rendererCubit;
     final cacheInvalidated = _updateRendererStates(rendererCubit);
-    if (cacheInvalidated) {
-      return rendererCubit.bake(controller, blocState, reset: true);
-    }
-    final viewport = rendererCubit.state.cameraViewport;
-    if (!viewport.baked || viewport.unbakedElements.isNotEmpty) {
-      // Keep the serial preview runner free for the next input frame while
-      // the canvas cache waits for its delayed bake.
-      unawaited(rendererCubit.delayedBake(controller, blocState));
+    if (!_shouldDeferBakeForActiveHandler) {
+      if (cacheInvalidated) {
+        return rendererCubit.bake(controller, blocState, reset: true);
+      }
+      final viewport = rendererCubit.state.cameraViewport;
+      if (!viewport.baked || viewport.unbakedElements.isNotEmpty) {
+        // Keep the serial preview runner free for the next input frame while
+        // the canvas cache waits for its delayed bake.
+        unawaited(rendererCubit.delayedBake(controller, blocState));
+      }
     }
   }
 
@@ -1034,15 +1072,11 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
     await foregroundRefreshRunner.disposeAndWait();
     delayedForegroundRefreshRunner.cancel();
     await delayedForegroundRefreshRunner.disposeAndWait();
-    _networkingDebounceTimer?.cancel();
-    _networkingDebounceTimer = null;
     _controller = null;
   }
 
   @override
   Future<void> close() {
-    _networkingDebounceTimer?.cancel();
-    _networkingDebounceTimer = null;
     final bloc = _controller?.activeDocumentBloc;
     if (bloc != null) {
       _disposeInactiveHandlers(bloc);
@@ -1050,6 +1084,7 @@ class ToolCubit([ToolRuntimeState? initial]) extends Cubit<ToolRuntimeState> {
       _inactiveHandlers.clear();
     }
     _controller = null;
+    foregroundRepaint.dispose();
     return super.close();
   }
 }

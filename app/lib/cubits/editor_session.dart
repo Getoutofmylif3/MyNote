@@ -25,6 +25,7 @@ class EditorSessionCubit({
     _transformSubscription = _transformCubit.stream.listen(_onTransformChanged);
   }
   StreamSubscription<CameraTransform>? _transformSubscription;
+  Timer? _transformSyncDebounce;
   Timer? _saveDebounce;
   Future<void>? _saveFuture;
   ({
@@ -35,7 +36,11 @@ class EditorSessionCubit({
   _pendingSave;
   var _dirty = false;
 
-  bool get isDirty => _dirty || _pendingSave != null || _saveDebounce != null;
+  bool get isDirty =>
+      _dirty ||
+      _pendingSave != null ||
+      _saveDebounce != null ||
+      _transformSyncDebounce != null;
 
   static PersistedDocumentState buildInitial({
     PersistedDocumentState? restored,
@@ -122,10 +127,24 @@ class EditorSessionCubit({
       NavigatorPage.values.firstWhereOrNull(
         (e) => e.name == state.navigator.page,
       ) ??
-      NavigatorPage.waypoints;
+      NavigatorPage.pages;
 
   void _onTransformChanged(CameraTransform transform) {
     // Ignore events queued before the current camera was restored.
+    if (transform != _transformCubit.state) return;
+    _dirty = true;
+    _transformSyncDebounce?.cancel();
+    _transformSyncDebounce = Timer(const Duration(milliseconds: 150), () {
+      _transformSyncDebounce = null;
+      if (!isClosed) {
+        _syncTransformNow(_transformCubit.state);
+      }
+    });
+  }
+
+  void _syncTransformNow(CameraTransform transform) {
+    _transformSyncDebounce?.cancel();
+    _transformSyncDebounce = null;
     if (transform != _transformCubit.state) return;
     final camera = PersistedCameraState(
       positionX: transform.position.dx,
@@ -148,7 +167,7 @@ class EditorSessionCubit({
 
   void updatePage(String pageName) {
     if (state.pageName == pageName) return;
-    _onTransformChanged(_transformCubit.state);
+    _syncTransformNow(_transformCubit.state);
     final camera = service.persistCamera
         ? state.pageCameras[pageName] ?? const PersistedCameraState()
         : const PersistedCameraState();
@@ -171,7 +190,7 @@ class EditorSessionCubit({
   }
 
   void renamePages(Map<String, String> names) {
-    _onTransformChanged(_transformCubit.state);
+    _syncTransformNow(_transformCubit.state);
     emit(
       state.copyWith(
         pageName: names[state.pageName] ?? state.pageName,
@@ -255,7 +274,7 @@ class EditorSessionCubit({
   }
 
   Future<void> saveNow({String? pathKey, String? contentHash}) async {
-    _onTransformChanged(_transformCubit.state);
+    _syncTransformNow(_transformCubit.state);
     final persistentChanged = _dirty;
     _saveDebounce?.cancel();
     _saveDebounce = null;
@@ -320,6 +339,8 @@ class EditorSessionCubit({
 
   @override
   Future<void> close() async {
+    _transformSyncDebounce?.cancel();
+    _transformSyncDebounce = null;
     _saveDebounce?.cancel();
     _saveDebounce = null;
     if (_dirty || _pendingSave != null) {

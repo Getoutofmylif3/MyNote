@@ -23,6 +23,12 @@ final _viewSettingsPage = SettingsLeapPage<ButterflySettings>(
       showNavigatorPreviews: defaults.showNavigatorPreviews,
       showThumbnails: defaults.showThumbnails,
       hideExtension: defaults.hideExtension,
+      notebookMode: defaults.notebookMode,
+      notebookPaperPreset: defaults.notebookPaperPreset,
+      notebookLandscape: defaults.notebookLandscape,
+      notebookPaperTemplate: defaults.notebookPaperTemplate,
+      notebookCameraMargin: defaults.notebookCameraMargin,
+      showNotebookFrameInCanvas: defaults.showNotebookFrameInCanvas,
     ),
   ),
   sections: {
@@ -227,8 +233,91 @@ final _viewSettingsPage = SettingsLeapPage<ButterflySettings>(
         ),
       ],
     ),
+    'notebook': SettingsLeapSection(
+      displayName: (context) => 'Chế độ sổ',
+      settings: [
+        SettingsLeapBoolSetting(
+          id: 'notebookMode',
+          displayName: (context) => 'Mở tài liệu ở Chế độ sổ',
+          hintBuilder: (context) =>
+              'Hiển thị từng trang trong khung giấy cố định, khoá xoay và tự vừa khung trang.',
+          icon: PhosphorIconsLight.bookOpen,
+          read: (state) => state.notebookMode,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeNotebookMode(value),
+        ),
+        SettingsLeapEnumSetting<ButterflySettings, AreaSizePreset>(
+          id: 'notebookPaperPreset',
+          displayName: (context) => 'Khổ giấy mặc định',
+          icon: PhosphorIconsLight.file,
+          values: kNotebookPaperPresets,
+          read: (state) => parseNotebookPaperPreset(state.notebookPaperPreset),
+          write: (context, value) => context
+              .read<SettingsCubit>()
+              .changeNotebookPaperPreset(value.name),
+          valueLabel: (context, value) => value.label,
+        ),
+        SettingsLeapBoolSetting(
+          id: 'notebookLandscape',
+          displayName: (context) => 'Hướng giấy ngang mặc định',
+          icon: PhosphorIconsLight.rectangle,
+          read: (state) => state.notebookLandscape,
+          write: (context, value) =>
+              context.read<SettingsCubit>().changeNotebookLandscape(value),
+        ),
+        SettingsLeapEnumSetting<ButterflySettings, PatternTemplate>(
+          id: 'notebookPaperTemplate',
+          displayName: (context) => 'Mẫu giấy mặc định',
+          icon: PhosphorIconsLight.gridFour,
+          values: kNotebookPaperTemplates,
+          read: (state) =>
+              parseNotebookPaperTemplate(state.notebookPaperTemplate),
+          write: (context, value) => context
+              .read<SettingsCubit>()
+              .changeNotebookPaperTemplate(value.name),
+          valueLabel: (context, value) => notebookPaperTemplateLabel(value),
+        ),
+        SettingsLeapCustomSetting(
+          id: 'notebookCameraMargin',
+          displayName: (context) => 'Khoảng lề quanh trang (dp)',
+          builder: _notebookCameraMarginSetting,
+        ),
+        SettingsLeapBoolSetting(
+          id: 'showNotebookFrameInCanvas',
+          displayName: (context) => 'Hiện khung trang mờ trong Canvas',
+          hintBuilder: (context) =>
+              'Hiển thị viền nét đứt đánh dấu khổ trang sổ khi chuyển sang Canvas vô hạn.',
+          icon: PhosphorIconsLight.frameCorners,
+          read: (state) => state.showNotebookFrameInCanvas,
+          write: (context, value) => context
+              .read<SettingsCubit>()
+              .changeShowNotebookFrameInCanvas(value),
+        ),
+      ],
+    ),
   },
 );
+
+Widget _notebookCameraMarginSetting(
+  BuildContext context,
+  ButterflySettings state,
+) {
+  return ExactSlider(
+    header: const Text('Khoảng lề quanh trang (dp)'),
+    leading: const PhosphorIcon(PhosphorIconsLight.arrowsOutLineHorizontal),
+    value: state.notebookCameraMargin.clamp(
+      kMinNotebookCameraMargin,
+      kMaxNotebookCameraMargin,
+    ),
+    min: kMinNotebookCameraMargin,
+    max: kMaxNotebookCameraMargin,
+    sliderStep: 4,
+    defaultValue: kDefaultNotebookCameraMargin,
+    fractionDigits: 0,
+    onChangeEnd: (value) =>
+        context.read<SettingsCubit>().changeNotebookCameraMargin(value),
+  );
+}
 
 Widget _imageScaleSetting(BuildContext context, ButterflySettings state) {
   return ExactSlider(

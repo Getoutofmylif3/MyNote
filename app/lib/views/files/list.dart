@@ -4,10 +4,8 @@ import 'package:butterfly/api/file_system.dart';
 import 'package:butterfly/api/save.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/dialogs/file_system/move.dart';
-import 'package:butterfly/services/sync.dart';
-import 'package:butterfly/visualizer/connection.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly_api/butterfly_api.dart';
-import 'package:collection/collection.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,131 +13,6 @@ import 'package:lw_file_system/lw_file_system.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:butterfly/widgets/file_name_display.dart';
-
-class FileSyncStatusButton extends StatelessWidget {
-  final RemoteStorage remote;
-  final AssetLocation location;
-  final bool directory;
-  final bool menu;
-  final SyncService? syncService;
-  final SettingsCubit? settingsCubit;
-
-  const FileSyncStatusButton({
-    super.key,
-    required this.remote,
-    required this.location,
-    this.directory = false,
-    this.menu = false,
-    this.syncService,
-    this.settingsCubit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final syncService = this.syncService ?? context.read<SyncService>();
-    final settingsCubit = this.settingsCubit ?? context.read<SettingsCubit>();
-    return BlocBuilder<SettingsCubit, ButterflySettings>(
-      bloc: settingsCubit,
-      buildWhen: (previous, current) =>
-          previous.getRemote(remote.identifier) !=
-          current.getRemote(remote.identifier),
-      builder: (context, settings) {
-        final currentRemote = settings.getRemote(remote.identifier);
-        if (currentRemote is! RemoteStorage) return const SizedBox.shrink();
-        final cached = currentRemote.isPathPinned(
-          location.path,
-          variant: SyncFileSystemType.documents.cacheVariant,
-        );
-        final sync = syncService.getSync(remote.identifier);
-        if (sync == null) return const SizedBox.shrink();
-
-        return StreamBuilder<RemoteSyncState>(
-          stream: sync.stateStream,
-          builder: (context, snapshot) {
-            final syncFile = snapshot.data?.visibleFiles.values
-                .expand((files) => files)
-                .lastWhereOrNull((file) => _matches(file.location.path));
-            final status =
-                syncFile?.status ??
-                (directory && cached && snapshot.hasData
-                    ? FileSyncStatus.synced
-                    : null);
-            final loading = cached && status == null;
-            final colorScheme = ColorScheme.of(context);
-            final icon = loading
-                ? PhosphorIconsLight.arrowClockwise
-                : status?.getIcon() ?? PhosphorIconsLight.cloudSlash;
-            final color =
-                status?.getColor(colorScheme) ??
-                colorScheme.onSurfaceVariant.withAlpha(184);
-            final label = !cached
-                ? AppLocalizations.of(context).notSynced
-                : loading
-                ? AppLocalizations.of(context).loading
-                : status.getLocalizedName(context);
-            final tooltip = !cached
-                ? label
-                : '${AppLocalizations.of(context).caches} · $label';
-            final onPressed = sync.status == .syncing
-                ? null
-                : () => _toggleSync(syncService, settingsCubit, cached);
-
-            if (menu) {
-              return MenuItemButton(
-                leadingIcon: PhosphorIcon(
-                  icon,
-                  textDirection: .ltr,
-                  color: color,
-                ),
-                onPressed: onPressed,
-                child: Text(tooltip),
-              );
-            }
-
-            final button = IconButton(
-              icon: PhosphorIcon(icon, textDirection: .ltr, color: color),
-              tooltip: tooltip,
-              onPressed: onPressed,
-            );
-            if (!cached || status?.needsSync != true) return button;
-            return Badge(smallSize: 8, child: button);
-          },
-        );
-      },
-    );
-  }
-
-  Future<void> _toggleSync(
-    SyncService syncService,
-    SettingsCubit settingsCubit,
-    bool cached,
-  ) async {
-    if (cached) {
-      final sync = syncService.getSync(remote.identifier);
-      await sync?.documentSystem.remoteSystem?.deleteCachedContent(
-        location.path,
-      );
-      await sync?.refreshFiles();
-      await settingsCubit.removeCache(remote.identifier, location.path);
-      return;
-    }
-    await settingsCubit.addCache(remote.identifier, location.path);
-    await syncService.syncRemote(remote.identifier);
-  }
-
-  bool _matches(String syncPath) {
-    final path = location.path;
-    if (path == syncPath) return true;
-    if (!directory) return false;
-    final normalizedPath = path.endsWith('/') ? path : '$path/';
-    return syncPath.startsWith(normalizedPath);
-  }
-}
-
-extension on FileSyncStatus {
-  bool get needsSync =>
-      this == .localLatest || this == .remoteLatest || this == .conflict;
-}
 
 class FileEntityListTile extends StatelessWidget {
   final String? modifiedText, createdText;
@@ -186,28 +59,35 @@ class FileEntityListTile extends StatelessWidget {
       builder: (context, constraints) {
         final isDesktop = constraints.maxWidth >= LeapBreakpoints.medium;
         final isTablet = constraints.maxWidth >= LeapBreakpoints.compact;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Row(
           children: [
             Expanded(
-              child: Card(
-                elevation: 5,
-                color: highlighted ? colorScheme.surfaceContainerHighest : null,
-                margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 0),
-                shape: RoundedRectangleBorder(
-                  borderRadius: const BorderRadius.all(Radius.circular(16)),
-                  side: active
-                      ? BorderSide(
-                          color: colorScheme.primaryContainer,
-                          width: 1,
-                        )
-                      : BorderSide.none,
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 2, horizontal: 0),
+                decoration: BoxDecoration(
+                  color: highlighted
+                      ? (isDark
+                            ? colorScheme.secondaryContainer
+                            : MyNoteDesign.sidebarSelectedBg)
+                      : Colors.transparent,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(MyNoteDesign.buttonRadius),
+                  ),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: isDark
+                          ? colorScheme.outlineVariant
+                          : MyNoteDesign.dividerLight,
+                    ),
+                  ),
                 ),
-                surfaceTintColor: highlighted
-                    ? colorScheme.surfaceContainerHighest
-                    : colorScheme.secondaryContainer,
                 clipBehavior: .hardEdge,
                 child: InkWell(
                   onTap: onTap,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(MyNoteDesign.buttonRadius),
+                  ),
                   highlightColor: active ? colorScheme.primaryContainer : null,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -328,8 +208,13 @@ class FileEntityListTile extends StatelessWidget {
                                             message: entity.fileName,
                                             child: FileNameDisplay(
                                               entity: entity,
-                                              style: TextTheme.of(context)
-                                                  .labelLarge,
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w500,
+                                                color: isDark
+                                                    ? MyNoteDesign.selectionBlue
+                                                    : MyNoteDesign.primaryBlue,
+                                              ),
                                             ),
                                           ),
                                           if (!isDesktop && !collapsed) ...[
@@ -361,12 +246,6 @@ class FileEntityListTile extends StatelessWidget {
                           mainAxisSize: .min,
                           mainAxisAlignment: .end,
                           children: [
-                            if (remote is RemoteStorage)
-                              FileSyncStatusButton(
-                                remote: remote,
-                                location: entity.location,
-                                directory: entity is FileSystemDirectory,
-                              ),
                             BlocBuilder<SettingsCubit, ButterflySettings>(
                               builder: (context, state) {
                                 final starred = state.isStarred(

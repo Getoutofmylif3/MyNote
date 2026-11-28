@@ -7,6 +7,10 @@ import 'colors.dart';
 part 'texture.g.dart';
 part 'texture.freezed.dart';
 
+/// Default clean notebook blue line color used across all paper templates.
+const SRGBColor kNotebookDefaultBlueLineColor = SRGBColor(0xFF4A8FE7);
+const SRGBColor kNotebookDarkBlueLineColor = SRGBColor(0xFF3B6EA8);
+
 enum PatternBackground { light, dark }
 
 enum PatternTemplate {
@@ -56,33 +60,28 @@ extension PatternTemplateExtension on PatternTemplate {
       case .plain:
         return const PatternTexture(boxColor: SRGBColor.white);
       case .ruled:
-        return const PatternTexture(boxColor: SRGBColor.white, boxHeight: 40);
       case .ruledSimple:
         return const PatternTexture(
           boxColor: SRGBColor.white,
           boxHeight: 40,
-          boxXColor: BasicColors.dark,
-          boxYColor: BasicColors.dark,
+          boxXColor: kNotebookDefaultBlueLineColor,
+          boxYColor: kNotebookDefaultBlueLineColor,
         );
       case .quad:
-        return const PatternTexture(
-          boxColor: SRGBColor.white,
-          boxHeight: 40,
-          boxWidth: 40,
-        );
       case .quadSimple:
         return const PatternTexture(
           boxColor: SRGBColor.white,
           boxHeight: 40,
           boxWidth: 40,
-          boxXColor: BasicColors.dark,
-          boxYColor: BasicColors.dark,
+          boxXColor: kNotebookDefaultBlueLineColor,
+          boxYColor: kNotebookDefaultBlueLineColor,
         );
       case .music:
         return const PatternTexture(
           boxColor: SRGBColor.white,
           boxHeight: 40,
-          boxYColor: SRGBColor.black,
+          boxXColor: kNotebookDefaultBlueLineColor,
+          boxYColor: kNotebookDefaultBlueLineColor,
           boxYSpace: 80,
           boxYCount: 5,
         );
@@ -95,38 +94,33 @@ extension PatternTemplateExtension on PatternTemplate {
           boxYCount: 2,
           boxXStroke: 5,
           boxYStroke: 35,
-          boxXColor: BasicColors.light,
+          boxXColor: kNotebookDefaultBlueLineColor,
           boxYColor: SRGBColor.white,
         );
       case .plainDark:
         return const PatternTexture(boxColor: SRGBColor.black);
       case .ruledDark:
-        return const PatternTexture(boxColor: SRGBColor.black, boxHeight: 40);
       case .ruledSimpleDark:
         return const PatternTexture(
           boxColor: SRGBColor.black,
           boxHeight: 40,
-          boxXColor: BasicColors.dark,
-          boxYColor: BasicColors.dark,
+          boxXColor: kNotebookDarkBlueLineColor,
+          boxYColor: kNotebookDarkBlueLineColor,
         );
       case .quadDark:
-        return const PatternTexture(
-          boxColor: SRGBColor.black,
-          boxWidth: 40,
-          boxHeight: 40,
-        );
       case .quadSimpleDark:
         return const PatternTexture(
           boxColor: SRGBColor.black,
           boxWidth: 40,
           boxHeight: 40,
-          boxXColor: BasicColors.dark,
-          boxYColor: BasicColors.dark,
+          boxXColor: kNotebookDarkBlueLineColor,
+          boxYColor: kNotebookDarkBlueLineColor,
         );
       case .musicDark:
         return const PatternTexture(
           boxColor: SRGBColor.black,
-          boxYColor: SRGBColor.white,
+          boxXColor: kNotebookDarkBlueLineColor,
+          boxYColor: kNotebookDarkBlueLineColor,
           boxHeight: 40,
           boxYSpace: 80,
           boxYCount: 5,
@@ -140,7 +134,7 @@ extension PatternTemplateExtension on PatternTemplate {
           boxYCount: 2,
           boxXStroke: 5,
           boxYStroke: 35,
-          boxXColor: BasicColors.dark,
+          boxXColor: kNotebookDarkBlueLineColor,
           boxYColor: SRGBColor.black,
         );
     }
@@ -156,8 +150,12 @@ sealed class SurfaceTexture with _$SurfaceTexture {
     @Default(1) int boxYCount,
     @Default(0) double boxXSpace,
     @Default(0) double boxYSpace,
-    @Default(BasicColors.blue) @ColorJsonConverter() SRGBColor boxXColor,
-    @Default(BasicColors.red) @ColorJsonConverter() SRGBColor boxYColor,
+    @Default(kNotebookDefaultBlueLineColor)
+    @ColorJsonConverter()
+    SRGBColor boxXColor,
+    @Default(kNotebookDefaultBlueLineColor)
+    @ColorJsonConverter()
+    SRGBColor boxYColor,
     @Default(SRGBColor.white) @ColorJsonConverter() SRGBColor boxColor,
     @Default(0.5) double boxXStroke,
     @Default(0.5) double boxYStroke,

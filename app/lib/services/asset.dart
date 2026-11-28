@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:butterfly/services/logger.dart';
+import 'package:butterfly/helpers/pdf.dart';
 import 'package:butterfly/helpers/svg.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:butterfly/helpers/element.dart' as element_helper;
@@ -44,7 +45,6 @@ class _RenderSemaphore {
 
 class AssetService() {
   static const List<int> _pdfScaleBuckets = [
-    256,
     384,
     512,
     768,
@@ -53,7 +53,7 @@ class AssetService() {
     2048,
   ];
   static const List<int> _imageScaleBuckets = [512, 1024, 2048];
-  static const int _maxPdfCacheBytes = 96 * 1024 * 1024;
+  static const int _maxPdfCacheBytes = 160 * 1024 * 1024;
   static const int _maxScaledImageCacheBytes = 64 * 1024 * 1024;
 
   final Map<String, Future<ui.Image?>> _images = {};
@@ -64,15 +64,17 @@ class AssetService() {
   final LinkedHashMap<_ScaledImageKey, ({ui.Image image, int bytes})>
   _scaledImageCache = LinkedHashMap();
   final Map<_ScaledImageKey, Future<ui.Image?>> _pendingScaledImages = {};
-  final _RenderSemaphore _pdfRenderSemaphore = _RenderSemaphore(2);
+  final _RenderSemaphore _pdfRenderSemaphore = _RenderSemaphore(4);
+  final Set<_PdfPageKey> _pendingPrefetches = {};
 
   int _pdfCacheBytes = 0;
   int _scaledImageCacheBytes = 0;
+  int _prefetchRunning = 0;
   bool _disposed = false;
 
   static int quantizePdfDimension(double targetMaxEdge, {bool lowRes = false}) {
-    final cap = lowRes ? 768 : 2048;
-    final clamped = targetMaxEdge.clamp(128.0, cap.toDouble());
+    final cap = lowRes ? 1024 : 2048;
+    final clamped = targetMaxEdge.clamp(384.0, cap.toDouble());
     for (final bucket in _pdfScaleBuckets) {
       if (bucket >= cap) return cap;
       if (clamped <= bucket * 1.12) return bucket;
@@ -95,6 +97,96 @@ class AssetService() {
 
   Future<T> runPdfRenderTask<T>(Future<T> Function() action) =>
       _pdfRenderSemaphore.run(action);
+
+  bool hasCachedPdfPage(String source, int page, int bucket, bool invert) =>
+      !_disposed &&
+      _pdfPageCache.containsKey((
+        source: source,
+        page: page,
+        bucket: bucket,
+        invert: invert,
+      ));
+
+  Future<void> prefetchAdjacentPdfPages({
+    required String source,
+    required int currentPage,
+    required int bucket,
+    required double pageWidth,
+    required double pageHeight,
+    required NoteData document,
+  }) async {
+    for (final targetPage in [currentPage + 1, currentPage - 1, currentPage + 2]) {
+      if (_disposed || _prefetchRunning >= 2) break;
+      if (targetPage < 0) continue;
+      unawaited(
+        prefetchPdfPage(
+          source: source,
+          page: targetPage,
+          bucket: bucket,
+          pageWidth: pageWidth,
+          pageHeight: pageHeight,
+          document: document,
+        ),
+      );
+    }
+  }
+
+  Future<void> prefetchPdfPage({
+    required String source,
+    required int page,
+    required int bucket,
+    required double pageWidth,
+    required double pageHeight,
+    required NoteData document,
+  }) async {
+    final key = (source: source, page: page, bucket: bucket, invert: false);
+    if (_disposed ||
+        page < 0 ||
+        _prefetchRunning >= 2 ||
+        _pendingPrefetches.contains(key) ||
+        hasCachedPdfPage(source, page, bucket, false)) {
+      return;
+    }
+    final maxSide = max(pageWidth.abs(), pageHeight.abs());
+    if (maxSide <= 0) return;
+    final ratio = bucket / maxSide;
+    final width = max(1, (pageWidth.abs() * ratio).round());
+    final height = max(1, (pageHeight.abs() * ratio).round());
+    _pendingPrefetches.add(key);
+    _prefetchRunning++;
+    try {
+      final doc = await getPdfDocument(source, document);
+      if (doc == null || _disposed || page >= doc.pages.length) return;
+      if (hasCachedPdfPage(source, page, bucket, false)) return;
+      await runPdfRenderTask(() async {
+        if (_disposed || hasCachedPdfPage(source, page, bucket, false)) return;
+        final raster = await doc.pages[page].render(
+          x: 0,
+          y: 0,
+          width: width,
+          height: height,
+          fullWidth: width.toDouble(),
+          fullHeight: height.toDouble(),
+        );
+        if (raster == null) return;
+        try {
+          if (_disposed) return;
+          final uiImage = await raster.createImage();
+          try {
+            putCachedPdfPage(source, page, bucket, false, uiImage);
+          } finally {
+            uiImage.dispose();
+          }
+        } finally {
+          raster.dispose();
+        }
+      });
+    } catch (_) {
+    } finally {
+      _pendingPrefetches.remove(key);
+      _prefetchRunning--;
+    }
+  }
 
   ui.Image? getCachedPdfPage(
     String source,
@@ -446,6 +538,7 @@ class AssetService() {
         ? document.getAsset(uri.path)
         : await computeDataFromSource(source, document);
     if (data == null) return null;
+    await ensurePdfrxInitialized();
     return PdfDocument.openData(data);
   }
 

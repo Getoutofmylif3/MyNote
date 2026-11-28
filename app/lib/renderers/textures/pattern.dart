@@ -8,6 +8,7 @@ void drawPatternTextureOnCanvas(
   Size size, [
   Offset translation = .zero,
   bool extraLines = false,
+  double cameraScale = 1,
 ]) {
   canvas.drawRect(
     Rect.fromLTWH(translation.dx, translation.dy, size.width, size.height),
@@ -16,59 +17,79 @@ void drawPatternTextureOnCanvas(
       ..style = PaintingStyle.fill,
   );
   if (scale <= 0) return;
+  final effectiveCameraScale = cameraScale > 0 ? cameraScale : 1.0;
   if (texture.boxWidth > 0 && texture.boxXCount > 0) {
-    var relativeWidth = texture.boxWidth * scale;
-    var relativeSpace = texture.boxXSpace * scale;
+    final relativeWidth = texture.boxWidth * scale;
+    final relativeSpace = texture.boxXSpace * scale;
     final part = texture.boxWidth * texture.boxXCount + texture.boxXSpace;
     final relativePart = relativeWidth * texture.boxXCount + relativeSpace;
-    int xCount = (offset.dx / part).floor();
-    if (extraLines) xCount--;
-    double x = xCount * part - offset.dx;
-    x *= scale;
-    final xLimit = size.width + (extraLines ? relativePart : 0);
-
-    int count = 0;
-    while (x < xLimit) {
-      canvas.drawLine(
-        Offset(x + translation.dx, 0 + translation.dy),
-        Offset(x + translation.dx, size.height + translation.dy),
-        Paint()
-          ..strokeWidth = texture.boxXStroke * scale
-          ..color = texture.boxXColor.toColor(),
-      );
-      count++;
-      if (count >= texture.boxXCount) {
-        count = 0;
-        x += relativeSpace;
+    // Skip ultra-dense sub-pixel grids when zoomed far out to avoid thousands
+    // of redundant line segments per frame.
+    if (relativeWidth * effectiveCameraScale >= 2.5) {
+      var xCount = (offset.dx / part).floor();
+      if (extraLines) xCount--;
+      var x = (xCount * part - offset.dx) * scale;
+      final xLimit = size.width + (extraLines ? relativePart : 0);
+      final top = translation.dy;
+      final bottom = size.height + translation.dy;
+      final xPath = Path();
+      var count = 0;
+      var guard = 0;
+      while (x < xLimit && guard < 600) {
+        final drawX = x + translation.dx;
+        xPath.moveTo(drawX, top);
+        xPath.lineTo(drawX, bottom);
+        count++;
+        guard++;
+        if (count >= texture.boxXCount) {
+          count = 0;
+          x += relativeSpace;
+        }
+        x += relativeWidth;
       }
-      x += relativeWidth;
+      if (guard > 0) {
+        final xPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = texture.boxXStroke * scale
+          ..color = texture.boxXColor.toColor();
+        canvas.drawPath(xPath, xPaint);
+      }
     }
   }
   if (texture.boxHeight > 0 && texture.boxYCount > 0) {
-    var relativeHeight = texture.boxHeight * scale;
-    var relativeSpace = texture.boxYSpace * scale;
+    final relativeHeight = texture.boxHeight * scale;
+    final relativeSpace = texture.boxYSpace * scale;
     final part = texture.boxHeight * texture.boxYCount + texture.boxYSpace;
     final relativePart = relativeHeight * texture.boxYCount + relativeSpace;
-    int yCount = (offset.dy / part).floor();
-    if (extraLines) yCount--;
-    double y = yCount * part + -offset.dy;
-    y *= scale;
-    final yLimit = size.height + (extraLines ? relativePart : 0);
-    int count = 0;
-    while (y < yLimit) {
-      canvas.drawLine(
-        Offset(0 + translation.dx, y + translation.dy),
-        Offset(size.width + translation.dx, y + translation.dy),
-        Paint()
-          ..strokeWidth = texture.boxYStroke * scale
-          ..color = texture.boxYColor.toColor(),
-      );
-      count++;
-      if (count >= texture.boxYCount) {
-        count = 0;
-        y += relativeSpace;
+    if (relativeHeight * effectiveCameraScale >= 2.5) {
+      var yCount = (offset.dy / part).floor();
+      if (extraLines) yCount--;
+      var y = (yCount * part - offset.dy) * scale;
+      final yLimit = size.height + (extraLines ? relativePart : 0);
+      final left = translation.dx;
+      final right = size.width + translation.dx;
+      final yPath = Path();
+      var count = 0;
+      var guard = 0;
+      while (y < yLimit && guard < 600) {
+        final drawY = y + translation.dy;
+        yPath.moveTo(left, drawY);
+        yPath.lineTo(right, drawY);
+        count++;
+        guard++;
+        if (count >= texture.boxYCount) {
+          count = 0;
+          y += relativeSpace;
+        }
+        y += relativeHeight;
       }
-      y += relativeHeight;
+      if (guard > 0) {
+        final yPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = texture.boxYStroke * scale
+          ..color = texture.boxYColor.toColor();
+        canvas.drawPath(yPath, yPaint);
+      }
     }
   }
 }

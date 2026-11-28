@@ -1,4 +1,3 @@
-import 'package:butterfly/dialogs/area/context.dart';
 import 'package:butterfly/handlers/handler.dart';
 import 'package:butterfly/services/export.dart';
 import 'package:butterfly/visualizer/event.dart';
@@ -7,7 +6,6 @@ import 'package:butterfly_api/butterfly_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
 import 'package:lw_sysapi/lw_sysapi.dart';
-import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../renderers/renderer.dart';
@@ -25,7 +23,6 @@ ContextMenuBuilder buildElementsContextMenu(
   Rect? rect,
 ) {
   final cubit = bloc.editorController;
-  final settingsCubit = state.settingsCubit;
   final operations = {
     for (final renderer in renderers) renderer: renderer.getOperations(),
   };
@@ -190,16 +187,6 @@ ContextMenuBuilder buildElementsContextMenu(
           icon: const PhosphorIcon(PhosphorIconsLight.faders),
           label: AppLocalizations.of(context).properties,
         ),
-        ...buildGeneralAreaContextMenu(
-          bloc,
-          Area(
-            width: rect.width,
-            height: rect.height,
-            position: rect.topLeft.toPoint(),
-          ),
-          settingsCubit,
-          renderers.map((e) => e.element).toList(),
-        )(context),
       ],
     ];
   };

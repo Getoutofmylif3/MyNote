@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:butterfly/theme.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
@@ -21,7 +22,7 @@ class AssetCard extends StatelessWidget {
     required this.onTap,
     this.name,
     this.tooltip,
-    this.height = 128,
+    this.height = 160,
   });
   final String? name;
   final String? tooltip;
@@ -33,66 +34,101 @@ class AssetCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
-    final textStyle = TextTheme.of(context).bodyLarge
-        ?.copyWith(color: colorScheme.onSurface);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final displayTitle = (metadata?.name.isNotEmpty ?? false)
+        ? metadata!.name
+        : (name ?? '');
+    final titleColor = isDark
+        ? MyNoteDesign.selectionBlue
+        : MyNoteDesign.primaryBlue;
+
     return Tooltip(
-      message: tooltip ?? name ?? metadata?.name,
+      message: tooltip ?? name ?? metadata?.name ?? '',
       waitDuration: const Duration(seconds: 1),
       positionDelegate: _positionTooltipOutsideCard,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: height),
-        child: AspectRatio(
-          aspectRatio: kThumbnailRatio,
-          child: Card(
-            elevation: 5,
-            clipBehavior: .hardEdge,
-            child: Stack(
+        constraints: BoxConstraints(maxHeight: height, maxWidth: 160),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: const BorderRadius.all(
+            Radius.circular(MyNoteDesign.buttonRadius),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                if (thumbnail?.isNotEmpty ?? false)
-                  Align(
-                    child: Image.memory(
-                      thumbnail!,
-                      fit: .cover,
-                      width: 640,
-                      gaplessPlayback: true,
-                      alignment: Alignment.center,
-                      errorBuilder: (context, error, stackTrace) {
-                        return Center(
-                          child: Icon(
-                            PhosphorIconsLight.warningCircle,
-                            color: colorScheme.onSurface,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                if ((metadata?.name.isNotEmpty ?? false) ||
-                    (name?.isNotEmpty ?? false))
-                  Align(
-                    alignment: Alignment.bottomLeft,
+                Flexible(
+                  child: AspectRatio(
+                    aspectRatio: 3 / 4,
                     child: Container(
-                      padding: const EdgeInsets.all(8),
-                      margin: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
+                        color: MyNoteDesign.paperBg,
                         borderRadius: const BorderRadius.all(
-                          Radius.circular(8),
+                          Radius.circular(MyNoteDesign.thumbnailRadius),
                         ),
-                        color: colorScheme.primaryContainer.withAlpha(200),
+                        border: Border.all(
+                          color: isDark
+                              ? colorScheme.outlineVariant
+                              : MyNoteDesign.dividerLight,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: isDark ? 0.25 : 0.08,
+                            ),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
                       ),
-                      child: Text(
-                        (metadata?.name.isNotEmpty ?? false)
-                            ? metadata!.name
-                            : name!,
-                        style: textStyle,
+                      child: ClipRRect(
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(MyNoteDesign.thumbnailRadius - 1),
+                        ),
+                        child: thumbnail?.isNotEmpty ?? false
+                            ? Image.memory(
+                                thumbnail!,
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                alignment: Alignment.center,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return Center(
+                                    child: PhosphorIcon(
+                                      PhosphorIconsLight.warningCircle,
+                                      color: MyNoteDesign.textSecondary,
+                                    ),
+                                  );
+                                },
+                              )
+                            : Center(
+                                child: PhosphorIcon(
+                                  PhosphorIconsLight.noteBlank,
+                                  size: 32,
+                                  color: MyNoteDesign.textSecondary.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
-                  ),
-                Positioned.fill(
-                  child: Material(
-                    type: .transparency,
-                    child: InkWell(onTap: onTap),
                   ),
                 ),
+                if (displayTitle.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: titleColor,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

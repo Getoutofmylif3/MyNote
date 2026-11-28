@@ -36,11 +36,6 @@ import '../cubits/settings.dart';
 import '../dialogs/export/batch.dart';
 import '../helpers/element.dart';
 import '../helpers/rect.dart';
-import 'onenote.dart';
-
-enum _OneNoteXpsFallback { manual, skipAll }
-
-enum _OneNoteManualXpsAction { selectPdf, exportAgain, skipFile, skipAll }
 
 class ImportResult {
   final ImportService service;
@@ -358,20 +353,7 @@ class ImportService(
       ),
       .page => importPage(bytes, realDocument, position: position),
       .xopp => importXopp(bytes, realDocument, position: position),
-      .oneNote => importOneNote(
-        bytes,
-        isPackage: false,
-        document: document,
-        advanced: advanced,
-        name: name,
-      ),
-      .oneNotePackage => importOneNote(
-        bytes,
-        isPackage: true,
-        document: document,
-        advanced: advanced,
-        name: name,
-      ),
+      .oneNote || .oneNotePackage => Future.value(null),
       .archive => importArchive(
         bytes,
         fileSystem: fileSystem,
@@ -458,7 +440,7 @@ class ImportService(
       if (encrypted && preserveEncrypted) {
         return ImportResult.file(service: this, file: file);
       }
-      var password = readConnectionEncryptionPassword(effectiveStorage);
+      String? password;
       NoteData? data;
       if (encrypted) {
         data = file.load(password: password);
@@ -789,232 +771,6 @@ class ImportService(
   }
 
   @useResult
-  Future<ImportResult?> importOneNote(
-    Uint8List bytes, {
-    required bool isPackage,
-    NoteData? document,
-    bool advanced = true,
-    String? name,
-  }) async {
-    LoadingDialogHandler? loadingDialog;
-
-    Future<void> showLoading() async {
-      if (!context.mounted || loadingDialog != null) return;
-      loadingDialog = showLoadingDialog(context);
-      await Future<void>.delayed(Duration.zero);
-    }
-
-    void hideLoading() {
-      loadingDialog?.close();
-      loadingDialog = null;
-    }
-
-    try {
-      await showLoading();
-      var manuallyConvertXps = false;
-      var skipRemainingXps = false;
-
-      Future<Uint8List?> convertXps(Uint8List data, String fileName) async {
-        if (skipRemainingXps) return null;
-        if (!manuallyConvertXps) {
-          late Object conversionError;
-          try {
-            return await convertXpsToPdf(data);
-          } catch (error) {
-            conversionError = error;
-          }
-          if (!context.mounted) return null;
-          final executableMissing =
-              conversionError is XpsToPdfNotInstalledException;
-          hideLoading();
-          final fallback = await showDialog<_OneNoteXpsFallback>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: Text(
-                executableMissing
-                    ? 'XPS converter not found'
-                    : 'Automatic XPS conversion failed',
-              ),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Text(
-                  '${executableMissing ? 'The xpstopdf command is not installed or cannot be started.' : 'xpstopdf could not convert “$fileName”.'}\n\n'
-                  'OneNote stores printed documents as XPS files. Butterfly '
-                  'needs a PDF version to display these printouts.\n\n'
-                  'Choose “Convert manually” to:\n'
-                  '1. Export the original XPS file.\n'
-                  '2. Convert it to PDF with an application of your choice.\n'
-                  '3. Select the converted PDF and continue importing.\n\n'
-                  'You can also skip every XPS printout and import the rest '
-                  'of the notebook.',
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () =>
-                      Navigator.pop(context, _OneNoteXpsFallback.skipAll),
-                  child: const Text('Skip all XPS files'),
-                ),
-                FilledButton(
-                  onPressed: () =>
-                      Navigator.pop(context, _OneNoteXpsFallback.manual),
-                  child: const Text('Convert manually'),
-                ),
-              ],
-            ),
-          );
-          await showLoading();
-          manuallyConvertXps = fallback == _OneNoteXpsFallback.manual;
-          if (!manuallyConvertXps) {
-            skipRemainingXps = true;
-            return null;
-          }
-        }
-
-        final baseName = p
-            .basenameWithoutExtension(fileName)
-            .replaceAll(RegExp(r'[^\w.-]'), '_');
-        final safeName = baseName.isEmpty ? 'printout' : baseName;
-        var exported = false;
-        String? message;
-        while (context.mounted) {
-          hideLoading();
-          final action = await showDialog<_OneNoteManualXpsAction>(
-            context: context,
-            barrierDismissible: false,
-            builder: (context) => AlertDialog(
-              title: Text('Convert “$fileName” to PDF'),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Text(
-                  '${message == null ? '' : '$message\n\n'}'
-                  '${exported ? 'The XPS export has been opened.' : 'Start by exporting the original XPS file.'}\n\n'
-                  '1. Save “$safeName.xps” somewhere you can find it.\n'
-                  '2. Convert that file to PDF outside Butterfly.\n'
-                  '3. Return here and choose “Select converted PDF”.\n\n'
-                  'Canceling a file picker returns you to this dialog. '
-                  'Skipping this file does not cancel the rest of the '
-                  'OneNote import.',
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () =>
-                      Navigator.pop(context, _OneNoteManualXpsAction.skipAll),
-                  child: const Text('Skip all XPS files'),
-                ),
-                TextButton(
-                  onPressed: () =>
-                      Navigator.pop(context, _OneNoteManualXpsAction.skipFile),
-                  child: const Text('Skip this file'),
-                ),
-                OutlinedButton(
-                  onPressed: () => Navigator.pop(
-                    context,
-                    _OneNoteManualXpsAction.exportAgain,
-                  ),
-                  child: Text(exported ? 'Export XPS again' : 'Export XPS'),
-                ),
-                FilledButton(
-                  onPressed: exported
-                      ? () => Navigator.pop(
-                          context,
-                          _OneNoteManualXpsAction.selectPdf,
-                        )
-                      : null,
-                  child: const Text('Select converted PDF'),
-                ),
-              ],
-            ),
-          );
-          switch (action) {
-            case _OneNoteManualXpsAction.exportAgain:
-              await exportFile(
-                context: context,
-                bytes: data,
-                fileName: safeName,
-                fileExtension: 'xps',
-                mimeType: 'application/oxps',
-                uniformTypeIdentifier: 'com.microsoft.xps',
-                label: 'Export XPS for manual conversion',
-              );
-              exported = true;
-              message = null;
-              continue;
-            case _OneNoteManualXpsAction.selectPdf:
-              final converted = await SystemFileDialogs.pickFile(
-                dialogTitle: 'Select the PDF converted from $fileName',
-                extensions: const ['pdf'],
-              );
-              if (converted == null) {
-                message = 'No PDF was selected.';
-                continue;
-              }
-              Uint8List convertedData;
-              try {
-                convertedData = await converted.readAsBytes();
-              } catch (error) {
-                message =
-                    'Butterfly could not read “${converted.name}”: $error';
-                continue;
-              }
-              if (!isPdfData(convertedData)) {
-                message =
-                    'The selected file does not appear to be a valid PDF. '
-                    'A PDF header was not found in the first 1024 bytes. '
-                    'Please choose the converted PDF file.';
-                continue;
-              }
-              await showLoading();
-              return convertedData;
-            case _OneNoteManualXpsAction.skipFile:
-              await showLoading();
-              return null;
-            case _OneNoteManualXpsAction.skipAll:
-            case null:
-              skipRemainingXps = true;
-              await showLoading();
-              return null;
-          }
-        }
-        return null;
-      }
-
-      isPackage =
-          isPackage ||
-          (bytes.length >= 4 &&
-              bytes[0] == 0x4D &&
-              bytes[1] == 0x53 &&
-              bytes[2] == 0x43 &&
-              bytes[3] == 0x46);
-      final data = await parseOneNoteData(
-        bytes,
-        name: name?.trim().isNotEmpty == true ? name!.trim() : 'OneNote',
-        isPackage: isPackage,
-        convertXps: convertXps,
-      );
-      hideLoading();
-      return await _importDocument(
-        data,
-        document: document,
-        advanced: advanced,
-      );
-    } catch (e) {
-      hideLoading();
-      if (context.mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (context) =>
-              UnknownImportConfirmationDialog(message: e.toString()),
-        );
-      }
-    } finally {
-      hideLoading();
-    }
-    return null;
-  }
-
-  @useResult
   Future<ImportResult?> importSvg(
     Uint8List bytes,
     NoteData document, {
@@ -1169,34 +925,49 @@ class ImportService(
       if (!context.mounted) return null;
       dialog = showLoadingDialog(context);
       final localizations = AppLocalizations.of(context);
+      await ensurePdfrxInitialized();
       pdfDocument = await PdfDocument.openData(bytes);
       final elements = pdfDocument.pages;
       if (!context.mounted) return null;
 
       final currentState = _getState();
+      final editorController = bloc?.editorController;
+      final transform = editorController?.transformCubit.state;
+      final viewport = editorController?.rendererCubit.state.cameraViewport;
+      final viewportSize = viewport?.viewportSize ?? viewport?.toSize();
+      final hasScrolledAway =
+          transform != null &&
+          (transform.position - Offset.zero).distance > 48.0;
       Offset firstPos;
       var shouldTeleportToStart = false;
       if (position != null) {
         firstPos = position;
-      } else if (currentState == null ||
-          (currentState.page.content.isEmpty &&
-              currentState.page.areas.isEmpty)) {
+      } else if ((currentState == null ||
+              (currentState.page.content.isEmpty &&
+                  currentState.page.areas.isEmpty)) &&
+          !hasScrolledAway) {
         firstPos = Offset.zero;
         shouldTeleportToStart = true;
+      } else if (transform != null) {
+        final firstWidth = elements.isNotEmpty
+            ? pdfPointsToCanvasUnits(elements.first.width)
+            : 595.0;
+        if (viewportSize != null && !viewportSize.isEmpty) {
+          final visibleCenter = transform.localToGlobal(
+            Offset(viewportSize.width / 2, viewportSize.height / 2),
+          );
+          final visibleTop = transform.localToGlobal(
+            Offset(viewportSize.width / 2, 16),
+          );
+          firstPos = Offset(
+            visibleCenter.dx - firstWidth / 2,
+            visibleTop.dy,
+          );
+        } else {
+          firstPos = transform.position;
+        }
       } else {
-        final existingBounds = [
-          ...currentState.page.content
-              .map(Renderer.fromInstance)
-              .map((e) => e.rect)
-              .nonNulls,
-          ...currentState.page.areas.map((e) => e.rect),
-        ].fold<Rect?>(
-          null,
-          (rect, next) => rect?.expandToInclude(next) ?? next,
-        );
-        firstPos = existingBounds != null
-            ? Offset(existingBounds.left, existingBounds.bottom + 48.0)
-            : Offset.zero;
+        firstPos = Offset.zero;
       }
 
       // Automatically lay out all pages vertically on the infinite canvas
@@ -1357,10 +1128,6 @@ class ImportService(
       fileSystem ??= getDocumentSystem();
       var document = await (await importBfly(bytes))?.export();
       if (document != null) {
-        document = addConnectionPasswordToNoteData(
-          fileSystem.storage,
-          document,
-        );
         await fileSystem.createFile(
           p.join(path ?? '', sanitizeExportFileName(document.name)),
           document.toFile(),

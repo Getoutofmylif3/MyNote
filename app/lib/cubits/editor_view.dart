@@ -7,7 +7,7 @@ class const EditorViewState({
   final bool areaNavigatorExact = true,
   final bool areaNavigatorAsk = false,
   final bool navigatorEnabled = false,
-  final NavigatorPage navigatorPage = .waypoints,
+  final NavigatorPage navigatorPage = .pages,
   final String userName = '',
   final DisplayCalibrationProfile? displayCalibration,
 }) with _$EditorViewState {}
@@ -17,18 +17,12 @@ class EditorViewCubit({
   EditorViewState? initial,
 }) extends Cubit<EditorViewState> {
   this : super(initial ?? const EditorViewState());
-  ToolCubit? _toolCubit;
+  Area? activeNotebookArea;
 
-  void bindToolCubit(ToolCubit toolCubit) {
-    _toolCubit = toolCubit;
-  }
+  void bindToolCubit(ToolCubit toolCubit) {}
 
-  @override
-  void onChange(Change<EditorViewState> change) {
-    super.onChange(change);
-    if (change.nextState.userName != change.currentState.userName) {
-      _toolCubit?.scheduleNetworkingState();
-    }
+  void setNotebookArea(Area? area) {
+    activeNotebookArea = area;
   }
 
   void replace(EditorViewState state) => emit(state);
@@ -72,7 +66,7 @@ class EditorViewCubit({
 
   @override
   Future<void> close() {
-    _toolCubit = null;
+    activeNotebookArea = null;
     return super.close();
   }
 }

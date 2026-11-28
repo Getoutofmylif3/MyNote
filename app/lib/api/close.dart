@@ -35,7 +35,7 @@ Future<bool> confirmClose(
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(_CloseDecision.discard),
-          child: const Text('Discard'),
+          child: const Text('Không lưu'),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),

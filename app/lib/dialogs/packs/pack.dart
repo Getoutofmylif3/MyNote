@@ -7,12 +7,10 @@ import 'package:butterfly/src/generated/i18n/app_localizations.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import 'components.dart';
 import 'fonts.dart';
 import 'general.dart';
 import 'palettes.dart';
 import 'styles/view.dart';
-import 'textures.dart';
 import 'toolbars.dart';
 import 'widgets.dart';
 
@@ -235,16 +233,8 @@ class _PackDialogState extends State<PackDialog> {
 
   Widget _buildSection() => switch (_section) {
     PackSection.general => GeneralPackView(value: _pack, onChanged: _onChanged),
-    PackSection.components => ComponentsPackView(
-      value: _pack,
-      onChanged: _onChanged,
-    ),
     PackSection.styles => StylesPackView(value: _pack, onChanged: _onChanged),
     PackSection.palettes => PalettesPackView(
-      value: _pack,
-      onChanged: _onChanged,
-    ),
-    PackSection.textures => TexturesPackView(
       value: _pack,
       onChanged: _onChanged,
     ),

@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,35 +39,6 @@ String sanitizeExportFileName(String? name) {
           .replaceFirst(RegExp(r'[. ]+$'), '');
   return sanitized.isEmpty ? 'output' : sanitized;
 }
-
-Future<void> exportSvg(
-  BuildContext context,
-  String data, [
-  bool share = false,
-]) => exportFile(
-  context: context,
-  bytes: utf8.encode(data),
-  mimeType: 'image/svg+xml',
-  uniformTypeIdentifier: 'public.svg-image',
-  share: kIsWeb || !Platform.isWindows ? share : false,
-  fileName: 'output.svg',
-  label: AppLocalizations.of(context).export,
-);
-
-Future<void> exportXopp(
-  BuildContext context,
-  Uint8List bytes, {
-  String? fileName,
-  bool share = false,
-}) => exportFile(
-  context: context,
-  bytes: bytes,
-  mimeType: 'application/x-xojpp',
-  uniformTypeIdentifier: 'dev.linwood.butterfly.xopp',
-  share: share,
-  fileName: '${sanitizeExportFileName(fileName)}.xopp',
-  label: AppLocalizations.of(context).export,
-);
 
 Future<void> exportZip(
   BuildContext context,

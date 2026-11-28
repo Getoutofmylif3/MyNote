@@ -90,12 +90,20 @@ class _QuickstartHomeViewState extends State<_QuickstartHomeView> {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(24)),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = ColorScheme.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? colorScheme.surfaceContainerLow : MyNoteDesign.sidebarBg,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(MyNoteDesign.cardRadius),
+        ),
+        border: Border.all(
+          color: isDark ? colorScheme.outlineVariant : MyNoteDesign.dividerLight,
+        ),
       ),
       child: Padding(
-        padding: .all(widget.isMobile ? 12 : 32),
+        padding: EdgeInsets.all(widget.isMobile ? 12 : MyNoteDesign.screenPadding),
         child: Column(
           crossAxisAlignment: .stretch,
           children: [
@@ -104,7 +112,7 @@ class _QuickstartHomeViewState extends State<_QuickstartHomeView> {
                 Expanded(
                   child: Text(
                     AppLocalizations.of(context).quickstart,
-                    style: TextTheme.of(context).headlineMedium,
+                    style: TextTheme.of(context).titleLarge,
                   ),
                 ),
                 IconButton(

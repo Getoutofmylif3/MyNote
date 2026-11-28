@@ -3,7 +3,7 @@
   "@open": {
     "description": "Open a file or dialog"
   },
-  "revealInFileExplorer": "Reveal in file explorer",
+  "revealInFileExplorer": "Hiển thị trong trình quản lý tệp",
   "@revealInFileExplorer": {
     "description": "Reveal a file or folder in the operating system's file explorer"
   },
@@ -14,17 +14,17 @@
   "lightTheme": "Giao diện sáng",
   "systemTheme": "Dùng giao diện mặc định của máy",
   "view": "Hiển thị",
-  "contentViewport": "Content Viewport",
+  "contentViewport": "Khung nhìn nội dung",
   "@contentViewport": {
     "description": "Limit how far the viewport can move beyond the content"
   },
-  "limitViewportToPositiveCoordinates": "Limit Viewport to positive coordinates",
+  "limitViewportToPositiveCoordinates": "Giới hạn khung nhìn ở tọa độ dương",
   "@limitViewportToPositiveCoordinates": {
     "description": "Prevent the viewport from moving into negative coordinates"
   },
-  "off": "Off",
-  "canvas": "Canvas",
-  "interface": "Interface",
+  "off": "Tắt",
+  "canvas": "Trang vẽ",
+  "interface": "Giao diện",
   "@view": {
     "description": "View mode or menu"
   },
@@ -32,7 +32,7 @@
   "@edit": {
     "description": "Edit mode or menu"
   },
-  "export": "Xuất dữ liệu",
+  "export": "Xuất tệp",
   "save": "Lưu",
   "@save": {
     "description": "Save action"
@@ -44,38 +44,38 @@
   "zoomIn": "Phóng to",
   "zoomOut": "Thu nhỏ",
   "resetZoom": "Đặt lại",
-  "calibratedZoom": "Calibrated zoom",
-  "calibratedZoomDescription": "Use your display calibration so 100% zoom matches the document’s printed size.",
-  "calibrateDisplay": "Calibrate display",
-  "displayCalibrationDescription": "Measure the line between the two end marks with a ruler and enter its length in millimeters to calibrate this display. Calibrate again after changing the display or its scaling.",
-  "measuredLength": "Measured length",
-  "displayCalibrationInvalid": "Enter a positive length within the supported zoom range.",
-  "displayCalibrationQuestion": "How would you like to calibrate your display?",
-  "matchKnownLength": "Match a known length",
-  "measureReference": "Measure the line",
-  "enterDisplayData": "Enter display data",
-  "displayCalibrationAdjustDescription": "Set a known length, then adjust the line until the distance between its end marks matches your ruler or reference object. Use a shorter length if it does not fit on screen.",
-  "knownLength": "Known length",
-  "displayCalibrationDataDescription": "Enter your display’s physical pixel density. The current view’s device pixel ratio is detected automatically.",
-  "physicalPixelDensity": "Physical pixel density",
-  "devicePixelRatio": "Device pixel ratio",
-  "displayCalibrationSettingsDescription": "Match a known length, measure a reference or enter PPI. Saved for this display and scaling. Recalibrate after changing displays.",
+  "calibratedZoom": "Thu phóng chuẩn hóa",
+  "calibratedZoomDescription": "Hiệu chỉnh màn hình để mức thu phóng 100% khớp đúng kích thước in ấn thực tế của tài liệu.",
+  "calibrateDisplay": "Hiệu chuẩn màn hình",
+  "displayCalibrationDescription": "Dùng thước đo đoạn thẳng giữa hai điểm đánh dấu và nhập độ dài theo milimét để hiệu chuẩn màn hình này. Hãy hiệu chuẩn lại sau khi thay đổi màn hình hoặc tỷ lệ thu phóng.",
+  "measuredLength": "Độ dài đo được",
+  "displayCalibrationInvalid": "Vui lòng nhập độ dài dương trong phạm vi thu phóng được hỗ trợ.",
+  "displayCalibrationQuestion": "Bạn muốn hiệu chuẩn màn hình bằng cách nào?",
+  "matchKnownLength": "Khớp độ dài đã biết",
+  "measureReference": "Đo đoạn thẳng mẫu",
+  "enterDisplayData": "Nhập thông số màn hình",
+  "displayCalibrationAdjustDescription": "Đặt độ dài đã biết, sau đó điều chỉnh đoạn thẳng cho đến khi khoảng cách giữa hai đầu khớp với thước kẻ hoặc vật chuẩn của bạn.",
+  "knownLength": "Độ dài đã biết",
+  "displayCalibrationDataDescription": "Nhập mật độ điểm ảnh vật lý (PPI) của màn hình. Tỷ lệ điểm ảnh thiết bị của chế độ xem hiện tại sẽ được tự động nhận diện.",
+  "physicalPixelDensity": "Mật độ điểm ảnh vật lý (PPI)",
+  "devicePixelRatio": "Tỷ lệ điểm ảnh thiết bị",
+  "displayCalibrationSettingsDescription": "Khớp độ dài đã biết, đo mẫu hoặc nhập PPI. Đã lưu cho màn hình và tỷ lệ này. Hiệu chuẩn lại sau khi đổi màn hình.",
   "strokeWidth": "Độ dày nét",
   "strokeStyle": "Kiểu gạch",
   "dashLength": "Độ dài dấu gạch ngang",
   "gapLength": "Chiều dài khoảng trống",
   "includeEraser": "Bao gồm công cụ tẩy?",
   "thinning": "Làm mảnh",
-  "pen": "Bút vẽ",
+  "pen": "Bút viết",
   "@pen": {
     "description": "Pen tool"
   },
-  "invertedPen": "Inverted Stylus",
+  "invertedPen": "Bút đảo ngược (Tẩy)",
   "eraser": "Tẩy",
   "@eraser": {
     "description": "Eraser tool"
   },
-  "stroke": "Stroke",
+  "stroke": "Nét vẽ",
   "label": "Nhãn",
   "@label": {
     "description": "Label tool"
@@ -124,10 +124,10 @@
     "description": "Spacing property"
   },
   "background": "Nền",
-  "applyBackground": "Apply background",
-  "applyAreas": "Apply areas",
-  "currentPage": "Current page",
-  "allPages": "All pages",
+  "applyBackground": "Áp dụng nền",
+  "applyAreas": "Áp dụng cho vùng",
+  "currentPage": "Trang hiện tại",
+  "allPages": "Tất cả các trang",
   "box": "Hộp",
   "@box": {
     "description": "Box shape"
@@ -149,8 +149,8 @@
     "description": "Fill property"
   },
   "defaultPalette": "Bảng màu mặc định",
-  "highlighter": "Bút đánh dấu",
-  "combinePaths": "Combine paths",
+  "highlighter": "Bút nhớ dòng",
+  "combinePaths": "Kết hợp các đường vẽ",
   "add": "Thêm",
   "@add": {
     "description": "Add action"
@@ -175,13 +175,13 @@
     "description": "Style property"
   },
   "solid": "Khối",
-  "solidColor": "Solid color",
-  "gradient": "Gradient",
-  "gradientType": "Gradient type",
-  "linear": "Linear",
-  "radial": "Radial",
-  "tint": "Tint",
-  "blur": "Blur",
+  "solidColor": "Màu đơn sắc",
+  "gradient": "Dải màu (Gradient)",
+  "gradientType": "Loại dải màu",
+  "linear": "Tuyến tính (Linear)",
+  "radial": "Tỏa tròn (Radial)",
+  "tint": "Sắc thái màu",
+  "blur": "Độ mờ (Blur)",
   "double": "Đường kẻ đôi",
   "dotted": "Chấm chấm",
   "dottedDark": "Chấm đen",
@@ -189,8 +189,8 @@
   "wavy": "Dợn sóng",
   "fontWeight": "Kích cỡ phông chữ",
   "normal": "Thường",
-  "bold": "In đậm",
-  "italic": "In nghiêng",
+  "bold": "Đậm",
+  "italic": "Nghiêng",
   "clipboard": "Bảng nhớ tạm",
   "file": "Tệp tin",
   "@file": {
@@ -205,7 +205,7 @@
     "description": "Share action"
   },
   "spacing": "Khoảng cách",
-  "padding": "Padding",
+  "padding": "Khoảng đệm lề",
   "@padding": {
     "description": "Padding around an exported image"
   },
@@ -232,19 +232,19 @@
   "@backup": {
     "description": "Backup action"
   },
-  "backupConnection": "Backup connection",
-  "automaticBackups": "Automatic backups",
-  "automaticBackupsDescription": "Creates backups while Butterfly is running.",
-  "backupInterval": "Backup interval",
-  "backupNow": "Back up now",
-  "lastBackup": "Last backup",
-  "backupCreated": "Backup created",
-  "hour": "hour",
-  "hours": "hours",
-  "day": "day",
-  "days": "days",
-  "week": "week",
-  "weeks": "weeks",
+  "backupConnection": "Kết nối sao lưu",
+  "automaticBackups": "Sao lưu tự động",
+  "automaticBackupsDescription": "Tự động tạo bản sao lưu định kỳ khi ứng dụng đang chạy.",
+  "backupInterval": "Khoảng thời gian sao lưu",
+  "backupNow": "Sao lưu ngay",
+  "lastBackup": "Bản sao lưu gần nhất",
+  "backupCreated": "Đã tạo bản sao lưu",
+  "hour": "giờ",
+  "hours": "giờ",
+  "day": "ngày",
+  "days": "ngày",
+  "week": "tuần",
+  "weeks": "tuần",
   "createdInNewerVersion": "Tệp tin {fileName} đã được tạo với phiên bản mới hơn ({fileVersion}). Nên làm gì với tệp tin này?",
   "@createdInNewerVersion": {
     "placeholders": {
@@ -279,9 +279,9 @@
   },
   "behaviors": "Hành vi",
   "dataDirectory": "Thư mục dữ liệu",
-  "warning": "Warning",
-  "platformExperimentalWarning": "Warning: This setting is experimental and can have problems on this platform.",
-  "changeDataDirectoryWarningContent": "Are you sure you want to change the data folder? You should make a backup of your data before proceeding.",
+  "warning": "Cảnh báo",
+  "platformExperimentalWarning": "Cảnh báo: Cài đặt này đang thử nghiệm và có thể phát sinh vấn đề trên nền tảng này.",
+  "changeDataDirectoryWarningContent": "Bạn có chắc chắn muốn thay đổi thư mục dữ liệu? Bạn nên sao lưu dữ liệu trước khi tiếp tục.",
   "defaultPath": "Đường dẫn mặc định",
   "dateFormat": "Định dạng ngày tháng",
   "updatedAt": "Đã được cập nhật lúc: {dateTime}",
@@ -305,7 +305,7 @@
     }
   },
   "rename": "Đổi tên",
-  "duplicate": "Tạo bản sao",
+  "duplicate": "Nhân bản",
   "hand": "Tay",
   "@hand": {
     "description": "Hand tool"
@@ -319,7 +319,7 @@
     "description": "Move action"
   },
   "copy": "Sao chép",
-  "openContextMenu": "Open context menu",
+  "openContextMenu": "Mở trình đơn ngữ cảnh",
   "@copy": {
     "description": "Copy action"
   },
@@ -327,7 +327,7 @@
   "@back": {
     "description": "Back action"
   },
-  "forward": "Forward",
+  "forward": "Chuyển tiếp",
   "@forward": {
     "description": "Forward action"
   },
@@ -348,34 +348,34 @@
   },
   "notSet": "Chưa đặt",
   "enterLayer": "Nhập tên lớp",
-  "eraseShapes": "Erase shapes",
-  "eraseShapeModeNone": "Don't erase shapes",
-  "eraseShapeModeTouchEdges": "Erase when touching edges",
-  "eraseShapeModeTouchAnywhere": "Erase when touching anywhere",
-  "selectElementModeTouchEdges": "Select when touching edges",
-  "selectElementModeTouchAnywhere": "Select when touching anywhere",
+  "eraseShapes": "Xóa hình khối",
+  "eraseShapeModeNone": "Không xóa hình khối",
+  "eraseShapeModeTouchEdges": "Xóa khi chạm vào cạnh",
+  "eraseShapeModeTouchAnywhere": "Xóa khi chạm vào bất kỳ đâu",
+  "selectElementModeTouchEdges": "Chọn khi chạm vào cạnh",
+  "selectElementModeTouchAnywhere": "Chọn khi chạm vào bất kỳ đâu",
   "selectElements": "Chọn các phần tử",
   "deleteElements": "Xóa các phần tử",
-  "eraseAllElements": "Erase all elements",
+  "eraseAllElements": "Xóa toàn bộ đối tượng",
   "deleteElementsConfirm": "Bạn có thực sự muốn xóa các phần tử đã chọn không?",
   "selectCustomCollection": "Chọn bộ sưu tập tùy chỉnh",
-  "svg": "SVG",
+  "svg": "Đồ họa véc-tơ SVG",
   "@svg": {
     "description": "SVG format"
   },
   "sensitivity": "Độ nhạy",
-  "selectionTolerance": "Selection tolerance",
-  "selectionToleranceDescription": "How close a pointer must be to an element or area to select it. Higher values make selection easier.",
-  "selectionHandleSensitivity": "Selection handle hit area",
-  "selectionHandleSensitivityDescription": "Size of the hit area around selection and area handles for all pointer types.",
-  "panGestureSensitivity": "Pan gesture sensitivity",
-  "panGestureSensitivityDescription": "Canvas movement from touch or trackpad gestures. Higher values move the canvas farther.",
-  "zoomGestureSensitivity": "Continuous zoom sensitivity",
-  "zoomGestureSensitivityDescription": "Zoom from pinching, trackpad gestures, and Ctrl+scroll. Higher values zoom farther.",
-  "rotationGestureSensitivity": "Rotation gesture sensitivity",
-  "rotationGestureSensitivityDescription": "Canvas rotation from gestures. Higher values rotate farther.",
-  "scrollPanSensitivity": "Scroll pan sensitivity",
-  "scrollPanSensitivityDescription": "Canvas movement from mouse wheel and trackpad scrolling. Higher values pan farther.",
+  "selectionTolerance": "Độ nhạy vùng chọn",
+  "selectionToleranceDescription": "Khoảng cách con trỏ tới đối tượng hoặc vùng để thực hiện chọn. Giá trị cao hơn giúp chọn dễ dàng hơn.",
+  "selectionHandleSensitivity": "Độ nhạy điểm kéo vùng chọn",
+  "selectionHandleSensitivityDescription": "Kích thước vùng nhận diện quanh các điểm điều khiển vùng chọn cho mọi loại con trỏ.",
+  "panGestureSensitivity": "Độ nhạy cử chỉ cuộn trang",
+  "panGestureSensitivityDescription": "Mức di chuyển trang vẽ từ thao tác chạm hoặc bàn rê chuột. Giá trị cao hơn sẽ cuộn xa hơn.",
+  "zoomGestureSensitivity": "Độ nhạy cử chỉ thu phóng liên tục",
+  "zoomGestureSensitivityDescription": "Thu phóng từ thao tác chụm ngón tay, bàn rê và Ctrl+cuộn chuột. Giá trị cao hơn sẽ phóng nhanh hơn.",
+  "rotationGestureSensitivity": "Độ nhạy cử chỉ xoay",
+  "rotationGestureSensitivityDescription": "Mức xoay trang vẽ từ cử chỉ. Giá trị cao hơn sẽ xoay nhiều hơn.",
+  "scrollPanSensitivity": "Độ nhạy cuộn bằng con lăn chuột",
+  "scrollPanSensitivityDescription": "Mức di chuyển trang vẽ từ con lăn chuột và bàn rê. Giá trị cao hơn sẽ cuộn nhanh hơn.",
   "horizontal": "Ngang",
   "vertical": "Dọc",
   "plain": "Trơn",
@@ -396,7 +396,7 @@
     "description": "Background pattern"
   },
   "dark": "Tối",
-  "plainDark": "Máu tối trơn",
+  "plainDark": "Màu tối trơn",
   "ruledDark": "Dòng tối",
   "quadDark": "Lưới tối",
   "musicDark": "Âm nhạc tối",
@@ -404,11 +404,11 @@
   "untitled": "Không tên",
   "createTemplate": "Tạo mẫu",
   "createTemplateContent": "Bạn có thực sự muốn tạo mẫu từ tài liệu này không? Tài liệu gốc sẽ bị xóa.",
-  "fileName": "File name",
-  "noteTitle": "Note title",
-  "fileNameHint": "Characters that cannot be used in file names are replaced with underscores.",
-  "defaultFileName": "Default file name",
-  "templateFileNameDescription": "Documents opened from the template picker are saved automatically with this name. Templates without a name use the default configured in Data settings. Combine your own text with {dateExample} and {timeExample}. Characters that are not allowed in file names will be rejected.",
+  "fileName": "Tên tệp",
+  "noteTitle": "Tiêu đề ghi chú",
+  "fileNameHint": "Các ký tự không hợp lệ trong tên tệp sẽ được thay thế bằng dấu gạch dưới.",
+  "defaultFileName": "Tên tệp mặc định",
+  "templateFileNameDescription": "Tài liệu mở từ bộ chọn mẫu sẽ được tự động lưu với tên này. Mẫu không có tiêu đề sẽ dùng tên mặc định.",
   "@templateFileNameDescription": {
     "placeholders": {
       "dateExample": {
@@ -421,7 +421,7 @@
       }
     }
   },
-  "preview": "Preview",
+  "preview": "Xem trước",
   "replace": "Thay thế",
   "@replace": {
     "description": "Replace action"
@@ -433,7 +433,7 @@
     "description": "Insert action"
   },
   "document": "Tài liệu",
-  "documentStates": "Document states",
+  "documentStates": "Trạng thái tài liệu",
   "camera": "Máy ảnh",
   "@camera": {
     "description": "Camera tool"
@@ -474,7 +474,7 @@
   "@text": {
     "description": "Text tool"
   },
-  "welcome": "Chào, đây là Linwood Butterfly {codeName}",
+  "welcome": "Chào mừng bạn đến với MyNote",
   "@welcome": {
     "placeholders": {
       "codeName": {
@@ -536,12 +536,12 @@
     "description": "Length property"
   },
   "exportSvg": "Xuất SVG",
-  "pdf": "PDF",
+  "pdf": "Tài liệu PDF",
   "@pdf": {
     "description": "PDF format"
   },
-  "importPdf": "Import PDF",
-  "pdfImportSelectionCount": "{total, plural, =1{{selected} of 1 page selected} other{{selected} of {total} pages selected}}",
+  "importPdf": "Nhập tệp PDF",
+  "pdfImportSelectionCount": "{total, plural, =1{Đã chọn {selected} trong 1 trang} other{Đã chọn {selected} trong {total} trang}}",
   "@pdfImportSelectionCount": {
     "description": "Number of selected pages out of the total in the PDF import dialog",
     "placeholders": {
@@ -553,7 +553,7 @@
       }
     }
   },
-  "pdfImportCreateExportPreset": "Create export preset",
+  "pdfImportCreateExportPreset": "Tạo mẫu xuất tệp",
   "selectPages": "Chọn trang",
   "recentFiles": "Tệp tin gần đây",
   "start": "Bắt đầu",
@@ -591,7 +591,7 @@
   "hideDetails": "Ẩn chi tiết",
   "error": "Lỗi",
   "stackTrace": "Dấu vết ngăn xếp",
-  "laser": "Laser",
+  "laser": "Bút laser",
   "@laser": {
     "description": "Laser tool"
   },
@@ -605,16 +605,16 @@
   "addConnection": "Thêm kết nối",
   "connections": "Kết nối",
   "noConnections": "Không có kết nối",
-  "url": "URL",
+  "url": "Địa chỉ URL",
   "@url": {
     "description": "URL field"
   },
-  "webDavUrlDescription": "Copy the full WebDAV address from your storage provider. For Nextcloud, open Files settings and copy the WebDAV URL.\n\nExample: https://cloud.example.com/remote.php/dav/files/USERNAME/",
-  "connectionUsernameDescription": "Enter the login name for your WebDAV account. For a Nextcloud URL ending in /files/USERNAME/, use the value shown in place of USERNAME.",
-  "connectionPasswordDescription": "Use your WebDAV password or an app password from your provider. For Nextcloud, open Personal settings → Security, create an app password named Butterfly, and paste it here.",
-  "connectionSyncRootDescription": "Keep the entire documents directory available offline, including its subfolders. For example, enable this to access all your notes without an internet connection.",
-  "deleteConnection": "Delete connection",
-  "deleteConnectionDescription": "Remove the connection \"{name}\" from Butterfly? Files stored in this connection will not be deleted.",
+  "webDavUrlDescription": "Sao chép toàn bộ địa chỉ WebDAV từ nhà cung cấp dịch vụ lưu trữ của bạn.",
+  "connectionUsernameDescription": "Nhập tên đăng nhập cho tài khoản máy chủ WebDAV của bạn.",
+  "connectionPasswordDescription": "Sử dụng mật khẩu WebDAV hoặc mật khẩu ứng dụng từ nhà cung cấp của bạn.",
+  "connectionSyncRootDescription": "Giữ toàn bộ thư mục tài liệu khả dụng ngoại tuyến, bao gồm cả các thư mục con.",
+  "deleteConnection": "Xóa kết nối",
+  "deleteConnectionDescription": "Xóa kết nối \"{name}\"? Các tệp trong kết nối này sẽ không bị xóa khỏi máy chủ.",
   "@deleteConnectionDescription": {
     "placeholders": {
       "name": {
@@ -625,24 +625,24 @@
   "connect": "Kết nối",
   "username": "Tên người dùng",
   "password": "Mật khẩu",
-  "authenticationPassword": "Authentication password",
-  "documentEncryptionPassword": "Document encryption password",
-  "documentEncryptionPasswordDescription": "Choose a separate password to encrypt documents created in this connection. Use the same password on your other devices to open them. Leave empty to keep new documents unencrypted.\n\nExample: use a passphrase you can keep in your password manager.",
-  "documentEncryptionEnabled": "Document encryption enabled",
-  "reauthenticate": "Reauthenticate",
-  "addDocumentEncryptionPassword": "Add document encryption password",
-  "changeDocumentEncryptionPassword": "Change document encryption password",
+  "authenticationPassword": "Mật khẩu xác thực",
+  "documentEncryptionPassword": "Mật khẩu mã hóa tài liệu",
+  "documentEncryptionPasswordDescription": "Đặt mật khẩu riêng biệt để mã hóa các tài liệu được tạo trong kết nối này. Để trống nếu không muốn mã hóa.",
+  "documentEncryptionEnabled": "Đã bật mã hóa tài liệu",
+  "reauthenticate": "Xác thực lại",
+  "addDocumentEncryptionPassword": "Thêm mật khẩu mã hóa tài liệu",
+  "changeDocumentEncryptionPassword": "Đổi mật khẩu mã hóa tài liệu",
   "webNotSupported": "Trình duyệt không hỗ trợ",
   "advanced": "Nâng cao",
-  "symmetric": "Symmetric",
-  "perSide": "Per side",
+  "symmetric": "Đối xứng",
+  "perSide": "Từng cạnh riêng",
   "directory": "Thư mục",
-  "connectionNameDescription": "Choose a name to recognize this connection in Butterfly. It does not rename any folders on your device or server.\n\nExample: Nextcloud.",
-  "connectionDirectoryDescription": "Choose a base folder inside your WebDAV storage, for example Butterfly. Notes are stored in its Documents subfolder by default. Change the subfolder names under Advanced.",
-  "localConnectionDirectoryDescription": "Choose a base folder on this device with the folder button, or enter its full path, for example /path/to/folder or C:\\path\\to\\folder. Notes are stored in its Documents subfolder by default. Change the subfolder names under Advanced.",
-  "connectionPathDescription": "Choose where to store this type of content. For example, Documents uses a subfolder of the base folder, . uses the base folder itself, and an empty value disables this type. You can also enter a full path. For a local connection without a base folder, each enabled type needs a full path.",
-  "connectionPathRequired": "Choose an absolute base folder, or use absolute paths for the enabled directory types",
-  "connectionAlreadyExists": "A connection with this name already exists. Choose another name",
+  "connectionNameDescription": "Chọn tên để nhận biết kết nối này trong ứng dụng.",
+  "connectionDirectoryDescription": "Chọn thư mục cơ sở bên trong bộ nhớ WebDAV của bạn. Ghi chú được lưu trữ mặc định trong thư mục Tài liệu.",
+  "localConnectionDirectoryDescription": "Chọn thư mục gốc trên thiết bị này bằng nút thư mục hoặc nhập đường dẫn đầy đủ.",
+  "connectionPathDescription": "Chọn vị trí lưu trữ loại nội dung này. Bạn cũng có thể nhập một đường dẫn đầy đủ.",
+  "connectionPathRequired": "Vui lòng chọn thư mục gốc tuyệt đối hoặc dùng đường dẫn tuyệt đối cho các thư mục đã bật",
+  "connectionAlreadyExists": "Kết nối với tên này đã tồn tại. Vui lòng chọn tên khác",
   "documentsDirectory": "Thư mục tài liệu",
   "templatesDirectory": "Thư mục mẫu",
   "errorWhileCreatingConnection": "Lỗi khi tạo kết nối",
@@ -652,9 +652,9 @@
   "@icon": {
     "description": "Icon property"
   },
-  "connectionIconDescription": "Optional URL of an image to use as the connection icon",
-  "chooseConnectionIcon": "Choose image",
-  "invalidConnectionIcon": "Choose a valid image file",
+  "connectionIconDescription": "URL hình ảnh tùy chọn để làm biểu tượng kết nối",
+  "chooseConnectionIcon": "Chọn hình ảnh",
+  "invalidConnectionIcon": "Vui lòng chọn một tệp hình ảnh hợp lệ",
   "update": "Cập nhật",
   "@update": {
     "description": "Update action"
@@ -669,7 +669,7 @@
     "description": "Release channel"
   },
   "checkForUpdates": "Kiểm tra cập nhật",
-  "checkForUpdatesWarning": "Việc kiểm tra cập nhật sẽ kết nối với trang web Butterfly để lấy thông tin.",
+  "checkForUpdatesWarning": "Việc kiểm tra cập nhật sẽ kết nối tới máy chủ cập nhật để lấy thông tin phiên bản mới.",
   "usingLatestStable": "Bạn đang dùng phiên bản ổn định mới nhất",
   "usingLatestNightly": "Bạn đang dùng phiên bản nightly mới nhất",
   "currentVersion": "Phiên bản hiện tại",
@@ -678,28 +678,28 @@
   "@shape": {
     "description": "Shape tool"
   },
-  "table": "Table",
+  "table": "Bảng",
   "@table": {
     "description": "Table tool and element"
   },
-  "rows": "Rows",
-  "columns": "Columns",
-  "row": "Row",
-  "column": "Column",
-  "insertRowBefore": "Insert row before",
-  "insertRowAfter": "Insert row after",
-  "insertColumnBefore": "Insert column before",
-  "insertColumnAfter": "Insert column after",
-  "deleteRow": "Delete row",
-  "deleteColumn": "Delete column",
-  "cellColor": "Cell color",
-  "cellBorders": "Cell borders",
-  "cellBorder": "Cell border",
-  "horizontalBorder": "Horizontal border",
-  "verticalBorder": "Vertical border",
-  "rowHeight": "Row height",
-  "columnWidth": "Column width",
-  "border": "Border",
+  "rows": "Hàng",
+  "columns": "Cột",
+  "row": "Hàng",
+  "column": "Cột",
+  "insertRowBefore": "Chèn hàng phía trên",
+  "insertRowAfter": "Chèn hàng phía dưới",
+  "insertColumnBefore": "Chèn cột bên trái",
+  "insertColumnAfter": "Chèn cột bên phải",
+  "deleteRow": "Xóa hàng",
+  "deleteColumn": "Xóa cột",
+  "cellColor": "Màu ô",
+  "cellBorders": "Đường viền ô",
+  "cellBorder": "Đường viền ô",
+  "horizontalBorder": "Đường viền ngang",
+  "verticalBorder": "Đường viền dọc",
+  "rowHeight": "Chiều cao hàng",
+  "columnWidth": "Độ rộng cột",
+  "border": "Đường viền",
   "circle": "Hình tròn",
   "@circle": {
     "description": "Shape type"
@@ -721,7 +721,7 @@
   "topRight": "Trên phải",
   "bottomLeft": "Dưới trái",
   "bottomRight": "Dưới phải",
-  "zoomPosition": "Camera controls position",
+  "zoomPosition": "Vị trí bộ điều khiển thu phóng",
   "@zoomPosition": {
     "description": "Choose where the zoom controls appear"
   },
@@ -769,25 +769,25 @@
   },
   "folderSynced": "Thư mục đã đồng bộ",
   "syncRootDirectory": "Thư mục gốc đồng bộ",
-  "stylus": "Stylus",
-  "penOnlyInput": "Stylus only input",
+  "stylus": "Bút cảm ứng",
+  "penOnlyInput": "Chế độ chỉ nhận bút cảm ứng",
   "@penOnlyInput": {
     "description": "Setting to enable stylus only input mode"
   },
-  "penOnlyInputAutoDescription": "Automatically enables stylus-only mode when a stylus is detected. This setting only lasts for the current session.",
+  "penOnlyInputAutoDescription": "Tự động kích hoạt chế độ chỉ nhận bút khi phát hiện bút cảm ứng. Cài đặt này chỉ áp dụng trong phiên làm việc hiện tại.",
   "penOnlyInputOnDescription": "Luôn từ chối đầu vào bằng cảm ứng và chuột, chỉ chấp nhận đầu vào bằng bút cảm ứng.",
   "penOnlyInputOffDescription": "Chấp nhận tất cả các loại đầu vào bao gồm cảm ứng, chuột và bút cảm ứng.",
   "automatic": "Tự động",
   "alwaysOn": "Luôn bật",
   "alwaysOff": "Luôn tắt",
-  "showPenOnlyToggle": "Show stylus only toggle",
+  "showPenOnlyToggle": "Hiện nút bật tắt chỉ nhận bút",
   "@showPenOnlyToggle": {
     "description": "Setting to show stylus only toggle button when stylus is detected"
   },
   "inputGestures": "Cử chỉ đầu vào",
-  "inputGesturesDescription": "Lets you move and zoom the canvas with touch gestures, even while a drawing tool is selected.",
+  "inputGesturesDescription": "Cho phép bạn di chuyển và thu phóng trang vẽ bằng cử chỉ cảm ứng ngay cả khi đang chọn công cụ vẽ.",
   "nativeTitleBar": "Thanh tiêu đề gốc",
-  "mode": "Mode",
+  "mode": "Chế độ",
   "syncMode": "Chế độ đồng bộ",
   "connection": "Kết nối",
   "always": "Luôn luôn",
@@ -795,20 +795,20 @@
     "description": "Frequency"
   },
   "noMobile": "Không dùng dữ liệu di động",
-  "syncModeAlwaysDescription": "Syncs remote files automatically whenever they change.",
-  "syncModeNoMobileDescription": "Syncs automatically except on mobile devices, which can reduce mobile data usage.",
+  "syncModeAlwaysDescription": "Đồng bộ hóa các tệp từ xa tự động mỗi khi có thay đổi.",
+  "syncModeNoMobileDescription": "Đồng bộ tự động ngoại trừ trên thiết bị di động để tiết kiệm dữ liệu di động.",
   "manual": "Thủ công",
   "@manual": {
     "description": "Manual mode"
   },
-  "syncModeManualDescription": "Only syncs when you start it yourself.",
+  "syncModeManualDescription": "Chỉ đồng bộ hóa khi bạn thao tác thủ công.",
   "search": "Tìm kiếm",
-  "searchDocument": "Search this document",
-  "searchDocumentHelp": "Find pages, text, areas, waypoints, and tools.",
-  "searchNoResults": "No results found",
-  "searchNoResultsHelp": "Try a different word or phrase.",
-  "searchFailed": "Search couldn't be completed",
-  "searchFailedHelp": "Try searching again.",
+  "searchDocument": "Tìm kiếm trong tài liệu này",
+  "searchDocumentHelp": "Tìm trang, văn bản, vùng, điểm mốc và công cụ.",
+  "searchNoResults": "Không tìm thấy kết quả",
+  "searchNoResultsHelp": "Hãy thử một từ hoặc cụm từ khác.",
+  "searchFailed": "Không thể hoàn thành tìm kiếm",
+  "searchFailedHelp": "Vui lòng thử tìm kiếm lại.",
   "@search": {
     "description": "Search action"
   },
@@ -841,8 +841,8 @@
     "description": "Note object"
   },
   "packs": "Gói",
-  "textures": "Textures",
-  "fonts": "Fonts",
+  "textures": "Họa tiết mẫu giấy",
+  "fonts": "Phông chữ",
   "@packs": {
     "description": "Asset pack"
   },
@@ -882,8 +882,8 @@
     "description": "Input device"
   },
   "shortcuts": "Phím tắt",
-  "repeatedTapShortcuts": "Double and triple taps",
-  "repeatedTapShortcutsDescription": "Assigning any shortcut in this section can delay normal taps and the start of drawing for its matching input while Butterfly checks for more taps. Moving far enough resumes normal input without waiting for the tap timeout. Set both double- and triple-tap shortcuts for that input to None to remove this delay.",
+  "repeatedTapShortcuts": "Thao tác chạm 2 và 3 lần",
+  "repeatedTapShortcutsDescription": "Gán phím tắt thao tác chạm nhiều lần có thể gây một chút độ trễ nhỏ khi ứng dụng phân biệt các lần chạm tiếp theo.",
   "middle": "Giữa",
   "@middle": {
     "description": "Mouse button"
@@ -986,14 +986,14 @@
   "smoothing": "Làm mượt",
   "streamline": "Làm thẳng",
   "presentation": "Trình chiếu",
-  "simple": "Simple",
-  "createPresentation": "Create presentation",
-  "addSlide": "Add new slide",
-  "updateSlide": "Update slide",
-  "deleteSlide": "Delete slide",
-  "transitionDuration": "Transition duration",
-  "transitionDurationDescription": "How long the camera takes to move to the next slide. On the last slide, this is used when you add a new one.",
-  "transitionDurationValue": "{seconds}s transition",
+  "simple": "Đơn giản",
+  "createPresentation": "Tạo bài trình chiếu",
+  "addSlide": "Thêm trang chiếu mới",
+  "updateSlide": "Cập nhật trang chiếu",
+  "deleteSlide": "Xóa trang chiếu",
+  "transitionDuration": "Thời gian chuyển cảnh",
+  "transitionDurationDescription": "Thời gian camera di chuyển sang trang chiếu tiếp theo.",
+  "transitionDurationValue": "Chuyển cảnh trong {seconds} giây",
   "@transitionDurationValue": {
     "placeholders": {
       "seconds": {
@@ -1001,13 +1001,13 @@
       }
     }
   },
-  "configureKeyframe": "Configure keyframe",
-  "addKeyframe": "Add keyframe here",
-  "updateKeyframe": "Update from current camera",
-  "deleteKeyframe": "Delete keyframe",
-  "markAsSlide": "Mark as slide",
-  "removeSlideMarker": "Remove slide marker",
-  "frameValue": "Frame {frame}",
+  "configureKeyframe": "Cấu hình khung hình khóa",
+  "addKeyframe": "Thêm khung hình khóa tại đây",
+  "updateKeyframe": "Cập nhật từ góc nhìn camera hiện tại",
+  "deleteKeyframe": "Xóa khung hình khóa",
+  "markAsSlide": "Đánh dấu là trang chiếu",
+  "removeSlideMarker": "Gỡ bỏ đánh dấu trang chiếu",
+  "frameValue": "Khung hình {frame}",
   "@frameValue": {
     "placeholders": {
       "frame": {
@@ -1015,7 +1015,7 @@
       }
     }
   },
-  "keyframeAtFrame": "Keyframe · Frame {frame}",
+  "keyframeAtFrame": "Khung hình khóa · Khung {frame}",
   "@keyframeAtFrame": {
     "placeholders": {
       "frame": {
@@ -1023,7 +1023,7 @@
       }
     }
   },
-  "slideAtFrame": "Slide {slide} · Frame {frame}",
+  "slideAtFrame": "Trang chiếu {slide} · Khung {frame}",
   "@slideAtFrame": {
     "placeholders": {
       "slide": {
@@ -1034,7 +1034,7 @@
       }
     }
   },
-  "slideOf": "Slide {current} of {total}",
+  "slideOf": "Trang chiếu {current} / {total}",
   "@slideOf": {
     "placeholders": {
       "current": {
@@ -1108,7 +1108,7 @@
   "@strong": {
     "description": "Strong emphasis"
   },
-  "markdown": "Markdown",
+  "markdown": "Văn bản Markdown",
   "home": "Trang chủ",
   "@home": {
     "description": "Home screen"
@@ -1142,11 +1142,11 @@
   "onlyOnUpdates": "Chỉ khi cập nhật",
   "visibility": "Hiển thị",
   "captureThumbnail": "Chụp hình thu nhỏ",
-  "autoThumbnail": "Update thumbnail on close",
-  "autoThumbnailDescription": "Capture the last active page when you close this document. Manually capturing a thumbnail turns this off.",
-  "automaticThumbnailFraming": "Automatic thumbnail framing",
-  "wholePageContent": "Whole page content",
-  "lastViewport": "Last viewport",
+  "autoThumbnail": "Cập nhật ảnh bìa thu nhỏ khi đóng",
+  "autoThumbnailDescription": "Chụp lại trang hiện hoạt khi bạn đóng tài liệu này. Chụp thủ công sẽ tắt tính năng này.",
+  "automaticThumbnailFraming": "Khung hình thu nhỏ tự động",
+  "wholePageContent": "Toàn bộ nội dung trang",
+  "lastViewport": "Khung nhìn cuối cùng",
   "capturedThumbnail": "Đã chụp hình thu nhỏ thành công",
   "chooseLabelMode": "Chọn chế độ nhãn",
   "foreground": "Tiền cảnh",
@@ -1164,15 +1164,15 @@
   "@arrange": {
     "description": "Arrange menu"
   },
-  "bringToFront": "Đưa lên trên",
-  "sendToBack": "Đưa xuống dưới",
-  "bringForward": "Đưa lên trước",
-  "sendBackward": "Đưa xuống sau",
+  "bringToFront": "Đưa lên trên cùng",
+  "sendToBack": "Đưa xuống dưới cùng",
+  "bringForward": "Đưa lên một lớp",
+  "sendBackward": "Đưa xuống một lớp",
   "rotation": "Xoay",
-  "rotationStep": "Rotation step",
-  "zoomStep": "Zoom step",
-  "zoomStepDescription": "Amount used by the zoom in and zoom out keyboard shortcuts. Continuous zoom gestures use their own sensitivity setting.",
-  "direction": "Direction",
+  "rotationStep": "Bước góc xoay",
+  "zoomStep": "Bước thu phóng",
+  "zoomStepDescription": "Mức thay đổi dùng bởi phím tắt phóng to và thu nhỏ.",
+  "direction": "Hướng",
   "onlyAvailableLargerScreen": "Chỉ khả dụng trên màn hình lớn hơn",
   "toolbarPosition": "Vị trí thanh công cụ",
   "@toolbarPosition": {
@@ -1182,8 +1182,8 @@
   "@rotate": {
     "description": "Rotate action"
   },
-  "rotateLeft": "Rotate left",
-  "rotateRight": "Rotate right",
+  "rotateLeft": "Xoay sang trái",
+  "rotateRight": "Xoay sang phải",
   "spacer": "Khoảng trống",
   "@spacer": {
     "description": "Spacer element"
@@ -1207,10 +1207,10 @@
   "ascending": "Tăng dần",
   "descending": "Giảm dần",
   "imageScale": "Tỷ lệ hình ảnh",
-  "pdfScale": "PDF scale",
-  "svgScale": "SVG scale",
-  "noImageSelected": "No image selected",
-  "noSvgSelected": "No SVG selected",
+  "pdfScale": "Tỷ lệ PDF",
+  "svgScale": "Tỷ lệ SVG",
+  "noImageSelected": "Chưa chọn hình ảnh nào",
+  "noSvgSelected": "Chưa chọn tệp SVG nào",
   "select": "Chọn",
   "@select": {
     "description": "Select action"
@@ -1254,22 +1254,22 @@
   "@collaboration": {
     "description": "Allow multiple people to edit the same note together"
   },
-  "collaborationOptions": "Collaboration options",
-  "collaborationOptionsDescription": "Choose the default options for new collaboration sessions.",
-  "saveForCurrentSession": "Save for this session",
-  "saveAsDefault": "Save as default",
-  "syncToolbar": "Sync toolbar",
-  "syncToolbarDescription": "Keep the toolbar in sync with other collaborators.",
-  "syncCurrentPage": "Sync current page",
-  "syncCurrentPageDescription": "Switch pages together so everyone stays on the same page.",
-  "syncCurrentArea": "Sync current area",
-  "syncCurrentAreaDescription": "Switch areas together so everyone stays in the same area. Requires syncing the current page.",
-  "showCursor": "Show collaborator cursors",
-  "showCursorDescription": "See where other collaborators are pointing on the canvas.",
-  "showTemporary": "Show live previews",
-  "showTemporaryDescription": "See other collaborators' strokes and edits as they work, before they finish. Can impact performance on slower devices or connections.",
-  "webRtc": "Web RTC",
-  "webSocket": "Web Socket",
+  "collaborationOptions": "Tùy chọn cộng tác",
+  "collaborationOptionsDescription": "Chọn các tùy chọn mặc định cho phiên làm việc cộng tác mới.",
+  "saveForCurrentSession": "Lưu cho phiên này",
+  "saveAsDefault": "Lưu làm mặc định",
+  "syncToolbar": "Đồng bộ thanh công cụ",
+  "syncToolbarDescription": "Đồng bộ thanh công cụ với những người cùng chỉnh sửa khác.",
+  "syncCurrentPage": "Đồng bộ trang hiện tại",
+  "syncCurrentPageDescription": "Cùng chuyển trang để mọi người luôn xem cùng một trang.",
+  "syncCurrentArea": "Đồng bộ vùng hiện tại",
+  "syncCurrentAreaDescription": "Cùng chuyển vùng để mọi người ở chung một khu vực.",
+  "showCursor": "Hiển thị con trỏ của người cộng tác",
+  "showCursorDescription": "Xem vị trí con trỏ của những người khác trên trang vẽ.",
+  "showTemporary": "Hiển thị nét vẽ trực tiếp",
+  "showTemporaryDescription": "Xem các nét vẽ của người khác ngay khi họ đang viết trước khi nhấc bút.",
+  "webRtc": "WebRTC",
+  "webSocket": "WebSocket",
   "iceServer": "Máy chủ ICE",
   "port": "Cổng",
   "@port": {
@@ -1292,7 +1292,7 @@
     "description": "Role"
   },
   "switchView": "Chuyển chế độ xem",
-  "lasso": "Thòng lọng",
+  "lasso": "Công cụ chọn (Lasso)",
   "@lasso": {
     "description": "Lasso tool"
   },
@@ -1370,19 +1370,19 @@
     }
   },
   "continueAnyway": "Tiếp tục",
-  "zoomControl": "Camera controls",
+  "zoomControl": "Bộ điều khiển camera thu phóng",
   "@zoomControl": {
     "description": "Show zoom controls in the canvas view"
   },
-  "showThumbnails": "Show thumbnails",
+  "showThumbnails": "Hiện ảnh thu nhỏ",
   "@showThumbnails": {
     "description": "Show thumbnails for notes in the file list"
   },
-  "showNavigatorPreviews": "Show navigator previews",
+  "showNavigatorPreviews": "Hiện xem trước trong thanh điều hướng",
   "@showNavigatorPreviews": {
     "description": "Show cached preview thumbnails in the areas and pages navigators"
   },
-  "showNavigatorPreviewsDescription": "Show cached preview thumbnails in the areas and pages navigators",
+  "showNavigatorPreviewsDescription": "Hiển thị ảnh thu nhỏ được lưu sẵn trong bộ điều hướng vùng và trang",
   "highContrast": "Độ tương phản cao",
   "@highContrast": {
     "description": "Use stronger contrast in the app theme"
@@ -1416,11 +1416,11 @@
   "@smoothNavigation": {
     "description": "Reduce the amount of rendering work while navigating"
   },
-  "edgePanAreaSwitching": "Edge pan area switching",
+  "edgePanAreaSwitching": "Chuyển vùng khi cuộn sát mép lề",
   "@edgePanAreaSwitching": {
     "description": "Switch areas when you pan near the edge of the canvas"
   },
-  "useAndroidSaf": "Use Android SAF",
+  "useAndroidSaf": "Dùng Android SAF",
   "exact": "Chính xác",
   "@exact": {
     "description": "Exact match"
@@ -1471,8 +1471,8 @@
   "homeScreen": "Màn hình chính",
   "lastNote": "Ghi chú cuối",
   "newNote": "Ghi chú mới",
-  "moveToLayer": "Move to layer",
-  "createLayer": "Create layer",
+  "moveToLayer": "Chuyển sang lớp",
+  "createLayer": "Tạo lớp mới",
   "merge": "Gộp",
   "@merge": {
     "description": "Merge action"
@@ -1532,14 +1532,14 @@
   "@offset": {
     "description": "Offset property"
   },
-  "end": "End",
-  "radius": "Radius",
-  "focalPoint": "Focal point",
-  "useOffCenterStartPoint": "Use an off-center start point",
-  "focal": "Focal",
-  "focalRadius": "Focal radius",
-  "colorStops": "Color stops",
-  "addStop": "Add stop",
+  "end": "Kết thúc",
+  "radius": "Bán kính",
+  "focalPoint": "Tiêu điểm",
+  "useOffCenterStartPoint": "Dùng điểm bắt đầu lệch tâm",
+  "focal": "Tiêu cự",
+  "focalRadius": "Bán kính tiêu cự",
+  "colorStops": "Điểm dừng màu sắc",
+  "addStop": "Thêm điểm dừng",
   "positionDependent": "Phụ thuộc vị trí",
   "flipHorizontal": "Lật ngang",
   "flipVertical": "Lật dọc",
@@ -1547,7 +1547,7 @@
   "moveOnGesture": "Di chuyển khi cử chỉ",
   "exportAllFiles": "Xuất tất cả tệp tin",
   "restoreSettingsFromFile": "Khôi phục cài đặt từ tệp tin",
-  "resetAllSettings": "Reset all settings",
+  "resetAllSettings": "Đặt lại toàn bộ cài đặt",
   "exportSettingsToFile": "Xuất cài đặt ra tệp tin",
   "barcode": "Mã vạch",
   "@barcode": {
@@ -1556,7 +1556,7 @@
   "barcodeType": "Loại mã vạch",
   "qrCode": "Mã QR",
   "dataMatrix": "Ma trận dữ liệu",
-  "code128": "Code 128",
+  "code128": "Mã vạch Code 128",
   "defaultUserName": "Người dùng {index}",
   "@defaultUserName": {
     "placeholders": {
@@ -1569,7 +1569,7 @@
   "moveLeft": "Di chuyển sang trái",
   "moveRight": "Di chuyển sang phải",
   "bundledPacks": "Gói đi kèm",
-  "component": "Component",
+  "component": "Thành phần",
   "@component": {
     "description": "Component object"
   },
@@ -1599,9 +1599,9 @@
   "@ignorePressure": {
     "description": "Choose how stylus pressure is handled"
   },
-  "ignoreFirstPressureDescription": "Ignores the first pressure reading, which can be inaccurate on some styluses.",
-  "ignorePressureNeverDescription": "Uses every pressure reading from the stylus.",
-  "ignorePressureAlwaysDescription": "Ignores pressure and treats the stylus as fully pressed.",
+  "ignoreFirstPressureDescription": "Bỏ qua lần đọc lực nhấn đầu tiên, hữu ích khi một số bút cảm ứng ghi nhận lực ban đầu không chính xác.",
+  "ignorePressureNeverDescription": "Sử dụng đầy đủ mọi chỉ số lực nhấn từ bút cảm ứng.",
+  "ignorePressureAlwaysDescription": "Bỏ qua lực nhấn và luôn vẽ nét với độ đậm tối đa.",
   "temporary": "Tạm thời",
   "simpleToolbarVisibility": "Khả năng hiển thị thanh công cụ đơn giản",
   "@simpleToolbarVisibility": {
@@ -1630,42 +1630,42 @@
   "@densityMaximize": {
     "description": "Density value"
   },
-  "customizeShortcuts": "Customize shortcuts",
-  "clickToSave": "Click to save",
-  "toolbars": "Toolbars",
-  "logs": "Logs",
-  "ruledSimple": "Ruled simple",
-  "ruledSimpleDark": "Ruled simple dark",
-  "quadSimple": "Quad simple",
-  "quadSimpleDark": "Quad simple dark",
-  "redLinedRuled": "Red lined ruled",
-  "redLinedRuledDark": "Red lined ruled dark",
-  "redLinedQuad": "Red lined quad",
-  "redLinedQuadDark": "Red lined quad dark",
-  "noItemSelected": "No item selected",
-  "areaAsInitial": "Open area as initial view",
-  "swap": "Swap",
+  "customizeShortcuts": "Tùy chỉnh phím tắt",
+  "clickToSave": "Nhấn để lưu",
+  "toolbars": "Thanh công cụ",
+  "logs": "Nhật ký hệ thống",
+  "ruledSimple": "Kẻ ngang cơ bản",
+  "ruledSimpleDark": "Kẻ ngang cơ bản (tối)",
+  "quadSimple": "Ô vuông cơ bản",
+  "quadSimpleDark": "Ô vuông cơ bản (tối)",
+  "redLinedRuled": "Kẻ ngang lề đỏ",
+  "redLinedRuledDark": "Kẻ ngang lề đỏ (tối)",
+  "redLinedQuad": "Ô vuông lề đỏ",
+  "redLinedQuadDark": "Ô vuông lề đỏ (tối)",
+  "noItemSelected": "Chưa có mục nào được chọn",
+  "areaAsInitial": "Mở vùng làm góc nhìn ban đầu",
+  "swap": "Hoán đổi",
   "@swap": {
     "description": "Two elements swap their positions"
   },
-  "hideFileExtension": "Hide file extension",
-  "aspectRatioHint": "eg. 16:9 or 1.5",
+  "hideFileExtension": "Ẩn phần mở rộng của tệp",
+  "aspectRatioHint": "ví dụ: 16:9 hoặc 1.5",
   "@aspectRatioHint": {
     "description": "Hint text for aspect ratio input"
   },
-  "newFromTemplateShortcut": "New from template",
-  "exportAsTextShortcut": "Export as text",
-  "exportAsImageShortcut": "Export as image",
-  "exportAsPdfShortcut": "Export as PDF",
-  "exportAsSvgShortcut": "Export as SVG",
-  "changePathShortcut": "Change path",
+  "newFromTemplateShortcut": "Tạo mới từ mẫu",
+  "exportAsTextShortcut": "Xuất dạng văn bản",
+  "exportAsImageShortcut": "Xuất dạng hình ảnh",
+  "exportAsPdfShortcut": "Xuất dạng PDF",
+  "exportAsSvgShortcut": "Xuất dạng SVG",
+  "changePathShortcut": "Đổi đường dẫn",
   "fullScreenShortcut": "Toàn màn hình",
-  "doublePressAction": "Double press action",
-  "triplePressAction": "Triple press action",
-  "twoFingerTap": "Two-finger tap",
-  "threeFingerTap": "Three-finger tap",
-  "longPress": "Long press",
-  "toolNumber": "Tool {number}",
+  "doublePressAction": "Hành động khi nhấn đúp",
+  "triplePressAction": "Hành động khi nhấn 3 lần",
+  "twoFingerTap": "Chạm bằng 2 ngón tay",
+  "threeFingerTap": "Chạm bằng 3 ngón tay",
+  "longPress": "Nhấn giữ",
+  "toolNumber": "Công cụ {number}",
   "@toolNumber": {
     "placeholders": {
       "number": {
@@ -1673,26 +1673,26 @@
       }
     }
   },
-  "holdShortcuts": "Hold Shortcuts",
-  "holdShortcutsDescription": "Hold a key to temporarily switch to another tool. Releasing the key switches back to the previous tool.",
-  "key": "Key",
-  "bringMovedElementsToFront": "Bring moved elements to front",
-  "addTool": "Add tool",
-  "nextPage": "Next page",
-  "previousPage": "Previous page",
-  "persistenceDocumentStates": "Persistent document states",
-  "persistentStatesEnabled": "Enable persistent document states",
-  "persistentStateCurrentPage": "Current page",
-  "persistentStateViewport": "Viewport position and zoom",
-  "persistentStateSelectedTool": "Selected tool",
-  "persistentStateMaxRecords": "Maximum stored records",
-  "persistentStateDeleteOlderThanDays": "Delete records older than days",
-  "persistentStateCleanup": "Clean up stored states",
-  "persistentStateCleanupDescription": "Delete records older than the limits above",
-  "persistentStateCleanupInProgress": "Cleaning up...",
-  "persistentStateDefaultLocks": "Default locks",
-  "persistentStateDefaultLocksDescription": "Apply these locks when a document has no saved state",
-  "persistentStateCleanupFeedback": "{locations, plural, =1{Cleaned up 1 storage location} other{Cleaned up {locations} storage locations}}; {records, plural, =1{removed 1 record} other{removed {records} records}}.",
+  "holdShortcuts": "Phím tắt nhấn giữ",
+  "holdShortcutsDescription": "Nhấn giữ phím để tạm thời chuyển sang công cụ khác. Nhả phím để quay lại công cụ trước đó.",
+  "key": "Phím",
+  "bringMovedElementsToFront": "Đưa các đối tượng di chuyển lên trên cùng",
+  "addTool": "Thêm công cụ",
+  "nextPage": "Trang sau",
+  "previousPage": "Trang trước",
+  "persistenceDocumentStates": "Lưu trạng thái tài liệu",
+  "persistentStatesEnabled": "Bật lưu trạng thái tài liệu",
+  "persistentStateCurrentPage": "Trang hiện tại",
+  "persistentStateViewport": "Vị trí góc nhìn và thu phóng",
+  "persistentStateSelectedTool": "Công cụ đã chọn",
+  "persistentStateMaxRecords": "Số bản ghi lưu tối đa",
+  "persistentStateDeleteOlderThanDays": "Xóa các bản ghi cũ hơn số ngày",
+  "persistentStateCleanup": "Dọn dẹp các trạng thái đã lưu",
+  "persistentStateCleanupDescription": "Xóa các bản ghi cũ vượt quá giới hạn trên",
+  "persistentStateCleanupInProgress": "Đang dọn dẹp...",
+  "persistentStateDefaultLocks": "Khóa mặc định",
+  "persistentStateDefaultLocksDescription": "Áp dụng các khóa này khi tài liệu chưa có trạng thái đã lưu",
+  "persistentStateCleanupFeedback": "{locations, plural, =1{Đã dọn dẹp 1 vị trí lưu trữ} other{Đã dọn dẹp {locations} vị trí lưu trữ}}; {records, plural, =1{đã xóa 1 bản ghi} other{đã xóa {records} bản ghi}}.",
   "@persistentStateCleanupFeedback": {
     "placeholders": {
       "locations": {
@@ -1703,92 +1703,92 @@
       }
     }
   },
-  "autosaveEnabledDescription": "Saves changes automatically as you work.",
-  "autosaveDelayedDescription": "Saves changes automatically after the selected delay.",
-  "autosaveShowButtonDescription": "Saves automatically and also keeps the save button visible.",
-  "autosaveDisabledDescription": "Only saves when you use the save command.",
-  "hideCursorWhileDrawingDescription": "Hides the mouse pointer while you draw, so it does not cover your stroke.",
-  "onStartupHomeScreenDescription": "Opens the home screen when Butterfly starts.",
-  "onStartupLastNoteDescription": "Reopens your most recently used note when Butterfly starts.",
-  "onStartupNewNoteDescription": "Creates a new note when Butterfly starts.",
-  "floatingEditor": "Floating editor",
-  "floatingEditorDescription": "Floats the editor controls over the canvas on wide screens.",
-  "smoothNavigationDescription": "Makes panning and zooming feel smoother by simplifying the canvas while it is moving.",
-  "edgePanAreaSwitchingDescription": "Switches to a neighboring area when you pan near the edge of the canvas.",
-  "collaborationDescription": "Allows multiple people to edit the same note together in real time.",
-  "verbose": "Verbose",
-  "showVerboseLogsDescription": "Includes detailed diagnostic messages in the log view and console. These messages can help when troubleshooting a problem.",
-  "bringMovedElementsToFrontDescription": "Places an element above overlapping elements after you move it.",
-  "persistenceDocumentStatesDescription": "Controls which parts of your workspace Butterfly remembers for each note, such as the current page, zoom, and selected tool.",
-  "persistentStatesEnabledDescription": "Store document state information between app sessions",
-  "persistentStateCurrentPageDescription": "Remember the current page when reopening a file",
-  "persistentStateViewportDescription": "Remember the viewport position, zoom and rotation for each page",
-  "persistentStateSelectedToolDescription": "Remember the selected tool when reopening a file",
-  "persistentStateLocksDescription": "Remember lock settings when reopening a file",
-  "persistentStateNavigatorDescription": "Remember the navigator state when reopening a file",
-  "persistentStateLayersDescription": "Remember the layer panel state when reopening a file",
-  "persistentStateAreasDescription": "Remember the area panel state when reopening a file",
-  "persistentStateAutoThumbnail": "Automatic thumbnails",
-  "persistentStateAutoThumbnailDescription": "Show the per-document switch and allow thumbnails to update when documents close",
-  "persistentStateMaxRecordsDescription": "Keep at most this many stored states per file",
-  "persistentStateDeleteOlderThanDaysDescription": "Delete stored states older than this many days",
-  "contentViewportDescription": "Limits how far you can pan away from the content of your note.",
-  "limitViewportPositiveDescription": "Keeps the canvas within the area to the right and below its starting point.",
-  "startInFullScreenDescription": "Opens Butterfly in full-screen mode when supported.",
-  "designDescription": "Changes the overall visual style of Butterfly without changing whether the app uses light or dark colors.",
-  "platformThemeDescription": "Lets you use the desktop or mobile layout instead of the layout Butterfly normally chooses for your device.",
-  "densityDescription": "Changes the spacing and size of interface elements. It does not change the size of your note content.",
-  "highContrastDescription": "Uses stronger color differences to make controls and text easier to distinguish.",
-  "nativeTitleBarDescription": "Uses your operating system's standard window title bar instead of Butterfly's custom title bar.",
-  "propertiesDescription": "Chooses where the panel for editing the selected tool or element appears.",
-  "navigationRailDescription": "Shows a permanent navigation bar on wide screens for quicker access to app sections.",
-  "optionsPanelPositionDescription": "Chooses whether tool options appear above or below the canvas.",
-  "simpleToolbarVisibilityDescription": "Controls when the smaller, simplified toolbar appears while editing a note.",
-  "penOnlyInputDescription": "Prevents accidental marks from your hand or mouse by choosing when only stylus input can draw.",
-  "showPenOnlyToggleDescription": "Shows a quick stylus-only switch in the editor after Butterfly detects a stylus.",
-  "ignorePressureDescription": "Controls whether stylus pressure changes the stroke and works around inaccurate pressure readings from some styluses.",
-  "moveOnGestureDescription": "Lets multi-touch gestures move the canvas instead of interacting with note content.",
-  "spreadPagesDescription": "Splits multi-page imports across separate note pages instead of placing everything on one page.",
-  "shear": "Shear",
-  "resetRotation": "Reset rotation",
-  "temporaryOnMobile": "Temporary on mobile",
-  "cameraControlsVisibilityDescription": "Show zoom and rotation controls temporarily on mobile, hide them, show them temporarily on all devices, or always show them. Temporary controls fade out after 5 seconds without zooming, rotating or interacting with the controls.",
-  "zoomPanelControls": "Camera controls layout",
-  "zoomPanelControlsDescription": "Show sliders, text fields and buttons independently for zoom and rotation. Deselect all options to keep only the reset buttons.",
-  "zoomPanelFull": "Full (slider, text field and buttons)",
-  "zoomPanelSliderInput": "Slider and text field",
-  "zoomPanelSlider": "Slider",
-  "zoomPanelInputButtons": "Text field and buttons",
-  "zoomPanelInput": "Text field",
-  "zoomPanelButtons": "Buttons",
-  "zoomPanelResetOnly": "Reset only",
-  "rotationDisplay": "Rotation display",
-  "rotationDisplayDescription": "Choose when the rotation row appears above zoom. This does not change rotation gestures or shortcuts.",
-  "whenRotated": "When rotated",
-  "hidden": "Hidden",
-  "rotateCanvasByDragging": "Rotate canvas by dragging",
-  "proportionalResizing": "Proportional resizing",
-  "currentView": "Current view",
-  "images": "Images",
-  "exportAs": "Export as",
-  "moreOptions": "More options",
-  "saveExportSelection": "Save current selection…",
-  "managePresets": "Manage presets…",
-  "addExport": "Add export",
-  "noExportItems": "Add pages or areas to export.",
-  "collapsePreview": "Collapse preview",
-  "expandPreview": "Expand preview",
-  "exportRegion": "Region",
-  "exportItems": "Export items",
-  "vectorAndPdf": "Vector & PDF",
-  "otherImages": "Other images",
-  "applySettingsToAll": "Apply settings to all",
-  "allPagesInNote": "All pages in note",
-  "allAreasOnPage": "All areas on current page",
-  "allAreasInNote": "All areas in note",
-  "iconExportSize": "ICO and CUR require a pixel width and height of at most 256. Reduce the size or quality.",
-  "pvrExportSize": "PVR requires a square image with power-of-two pixel dimensions, at least 8 × 8.",
-  "pdfExportSummary": "{count, plural, =1{1 page · One PDF} other{{count} pages · One PDF}}",
+  "autosaveEnabledDescription": "Tự động lưu các thay đổi khi bạn đang ghi chú.",
+  "autosaveDelayedDescription": "Tự động lưu sau một khoảng thời gian chờ được chỉ định.",
+  "autosaveShowButtonDescription": "Tự động lưu và vẫn giữ nút lưu hiển thị trên thanh công cụ.",
+  "autosaveDisabledDescription": "Chỉ lưu tài liệu khi bạn bấm nút Lưu hoặc dùng phím tắt.",
+  "hideCursorWhileDrawingDescription": "Ẩn con trỏ chuột trong khi viết vẽ để không che khuất nét bút.",
+  "onStartupHomeScreenDescription": "Mở màn hình chính khi khởi động ứng dụng.",
+  "onStartupLastNoteDescription": "Mở lại ghi chú gần nhất khi khởi động ứng dụng.",
+  "onStartupNewNoteDescription": "Tạo ghi chú mới khi khởi động ứng dụng.",
+  "floatingEditor": "Bảng soạn thảo nổi",
+  "floatingEditorDescription": "Cho thanh công cụ nổi phía trên trang vẽ trên màn hình rộng.",
+  "smoothNavigationDescription": "Giúp việc cuộn và thu phóng mượt mà hơn bằng cách đơn giản hóa trang vẽ trong lúc di chuyển.",
+  "edgePanAreaSwitchingDescription": "Tự động chuyển sang vùng lân cận khi bạn cuộn gần mép trang vẽ.",
+  "collaborationDescription": "Cho phép nhiều người cùng chỉnh sửa một ghi chú trong thời gian thực.",
+  "verbose": "Chi tiết (Verbose)",
+  "showVerboseLogsDescription": "Ghi lại các thông điệp chẩn đoán chi tiết trong nhật ký hệ thống. Hữu ích khi cần khắc phục sự cố.",
+  "bringMovedElementsToFrontDescription": "Đưa đối tượng lên phía trên các đối tượng chồng lấp sau khi bạn di chuyển nó.",
+  "persistenceDocumentStatesDescription": "Kiểm soát các phần không gian làm việc mà ứng dụng ghi nhớ cho từng ghi chú, chẳng hạn như trang hiện tại, độ thu phóng và công cụ đã chọn.",
+  "persistentStatesEnabledDescription": "Lưu thông tin trạng thái tài liệu giữa các phiên làm việc",
+  "persistentStateCurrentPageDescription": "Ghi nhớ trang hiện tại khi mở lại tệp",
+  "persistentStateViewportDescription": "Ghi nhớ vị trí góc nhìn, thu phóng và góc xoay cho từng trang",
+  "persistentStateSelectedToolDescription": "Ghi nhớ công cụ đã chọn khi mở lại tệp",
+  "persistentStateLocksDescription": "Ghi nhớ thiết lập khóa khi mở lại tệp",
+  "persistentStateNavigatorDescription": "Ghi nhớ trạng thái bộ điều hướng khi mở lại tệp",
+  "persistentStateLayersDescription": "Ghi nhớ trạng thái bảng lớp khi mở lại tệp",
+  "persistentStateAreasDescription": "Ghi nhớ trạng thái bảng vùng khi mở lại tệp",
+  "persistentStateAutoThumbnail": "Tự động cập nhật ảnh thu nhỏ",
+  "persistentStateAutoThumbnailDescription": "Hiện công tắc trên từng tài liệu và tự động cập nhật ảnh bìa khi đóng tài liệu.",
+  "persistentStateMaxRecordsDescription": "Số lượng bản ghi trạng thái tối đa được lưu cho mỗi tệp.",
+  "persistentStateDeleteOlderThanDaysDescription": "Xóa các trạng thái đã lưu cũ hơn số ngày này.",
+  "contentViewportDescription": "Giới hạn phạm vi bạn có thể cuộn ra xa khỏi nội dung của ghi chú.",
+  "limitViewportPositiveDescription": "Giữ trang vẽ luôn nằm trong vùng bên phải và phía dưới điểm bắt đầu.",
+  "startInFullScreenDescription": "Mở ứng dụng ở chế độ toàn màn hình khi được hỗ trợ.",
+  "designDescription": "Thay đổi phong cách giao diện mà không ảnh hưởng tới chế độ sáng/tối.",
+  "platformThemeDescription": "Chọn giao diện máy tính để bàn hoặc thiết bị di động.",
+  "densityDescription": "Thay đổi khoảng cách và kích thước các nút bấm trên giao diện mà không ảnh hưởng tới nội dung ghi chú.",
+  "highContrastDescription": "Tăng cường độ tương phản màu sắc để các nút bấm và văn bản dễ đọc hơn.",
+  "nativeTitleBarDescription": "Sử dụng thanh tiêu đề cửa sổ tiêu chuẩn của hệ điều hành thay cho thanh tiêu đề tùy chỉnh.",
+  "propertiesDescription": "Chọn vị trí hiển thị bảng thuộc tính cho công cụ hoặc đối tượng được chọn.",
+  "navigationRailDescription": "Hiển thị thanh điều hướng cố định bên lề trên màn hình rộng để truy cập nhanh các mục.",
+  "optionsPanelPositionDescription": "Chọn vị trí thanh tùy chọn công cụ hiển thị ở trên hoặc dưới trang vẽ.",
+  "simpleToolbarVisibilityDescription": "Kiểm soát thời điểm hiển thị thanh công cụ thu gọn khi soạn thảo ghi chú.",
+  "penOnlyInputDescription": "Chỉ cho phép bút cảm ứng vẽ nét, ngăn ngừa các nét vẽ vô ý từ bàn tay hoặc chuột.",
+  "showPenOnlyToggleDescription": "Hiển thị nút chuyển đổi nhanh 'Chỉ dùng bút' trên thanh công cụ khi nhận diện được bút cảm ứng.",
+  "ignorePressureDescription": "Bỏ qua lực nhấn của bút cảm ứng đối với các dòng bút có cảm biến lực không chuẩn xác.",
+  "moveOnGestureDescription": "Cho phép cử chỉ chạm đa điểm để di chuyển trang vẽ thay vì tương tác với nội dung.",
+  "spreadPagesDescription": "Tách các trang tài liệu nhập nhiều trang thành các trang ghi chú riêng biệt.",
+  "shear": "Kéo xiên (Shear)",
+  "resetRotation": "Đặt lại góc xoay",
+  "temporaryOnMobile": "Tạm thời trên di động",
+  "cameraControlsVisibilityDescription": "Hiển thị nút thu phóng và xoay tạm thời trên di động, ẩn đi, hiển thị tạm thời trên mọi thiết bị, hoặc luôn hiển thị.",
+  "zoomPanelControls": "Bố cục nút điều khiển camera thu phóng",
+  "zoomPanelControlsDescription": "Hiển thị độc lập thanh trượt, ô nhập số và các nút bấm cho thu phóng và xoay.",
+  "zoomPanelFull": "Đầy đủ (thanh trượt, ô nhập số và các nút)",
+  "zoomPanelSliderInput": "Thanh trượt và ô nhập số",
+  "zoomPanelSlider": "Thanh trượt",
+  "zoomPanelInputButtons": "Ô nhập số và các nút bấm",
+  "zoomPanelInput": "Ô nhập số",
+  "zoomPanelButtons": "Các nút bấm",
+  "zoomPanelResetOnly": "Chỉ nút đặt lại",
+  "rotationDisplay": "Hiển thị góc xoay",
+  "rotationDisplayDescription": "Chọn thời điểm hiển thị hàng công cụ xoay phía trên thanh thu phóng.",
+  "whenRotated": "Khi bị xoay",
+  "hidden": "Ẩn",
+  "rotateCanvasByDragging": "Xoay trang vẽ bằng cách kéo rê",
+  "proportionalResizing": "Thay đổi kích thước tỷ lệ thuận",
+  "currentView": "Khung nhìn hiện tại",
+  "images": "Hình ảnh",
+  "exportAs": "Xuất dưới dạng",
+  "moreOptions": "Tùy chọn khác",
+  "saveExportSelection": "Lưu lựa chọn hiện tại…",
+  "managePresets": "Quản lý mẫu thiết lập…",
+  "addExport": "Thêm mục xuất",
+  "noExportItems": "Thêm các trang hoặc vùng cần xuất.",
+  "collapsePreview": "Thu gọn bản xem trước",
+  "expandPreview": "Mở rộng bản xem trước",
+  "exportRegion": "Vùng xuất",
+  "exportItems": "Các mục xuất",
+  "vectorAndPdf": "Véc-tơ & PDF",
+  "otherImages": "Các định dạng ảnh khác",
+  "applySettingsToAll": "Áp dụng thiết lập cho tất cả",
+  "allPagesInNote": "Tất cả các trang trong ghi chú",
+  "allAreasOnPage": "Tất cả các vùng trên trang hiện tại",
+  "allAreasInNote": "Tất cả các vùng trong ghi chú",
+  "iconExportSize": "ICO và CUR yêu cầu kích thước chiều rộng và chiều cao tối đa là 256 pixel. Vui lòng giảm kích thước hoặc chất lượng.",
+  "pvrExportSize": "PVR yêu cầu hình ảnh vuông với kích thước pixel là lũy thừa của hai, tối thiểu 8 × 8.",
+  "pdfExportSummary": "{count, plural, =1{1 trang · Một tệp PDF} other{{count} trang · Một tệp PDF}}",
   "@pdfExportSummary": {
     "placeholders": {
       "count": {
@@ -1796,7 +1796,7 @@
       }
     }
   },
-  "imageExportSummary": "{count, plural, =1{1 {format} image} other{{count} {format} images}}",
+  "imageExportSummary": "{count, plural, =1{1 tệp hình ảnh {format}} other{{count} tệp hình ảnh {format}}}",
   "@imageExportSummary": {
     "placeholders": {
       "count": {

@@ -4,6 +4,7 @@ import 'package:butterfly/api/file_system.dart';
 import 'package:butterfly/api/window.dart';
 import 'package:butterfly/cubits/transform.dart';
 import 'package:butterfly/helpers/actual_size.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
@@ -11,7 +12,6 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:lw_file_system/lw_file_system.dart';
 import 'package:material_leap/material_leap.dart';
@@ -22,7 +22,6 @@ import 'package:window_manager/window_manager.dart';
 part 'settings.freezed.dart';
 part 'settings.g.dart';
 
-const secureStorage = FlutterSecureStorage();
 const kRecentHistorySize = 5;
 const kDefaultFileName = '{date}';
 const kFallbackSecondaryStylusButton = 0x20;
@@ -234,9 +233,13 @@ class const InputMappingDefault._() {
     kCorePackFileName,
     'eraser-path',
   );
+  static const lassoPreset = PackAssetLocation(
+    kCorePackFileName,
+    'select-lasso',
+  );
   static const InputMapping invertedPen = .preset(eraserPreset);
-  static const InputMapping firstPenButton = .new(2);
-  static const InputMapping secondPenButton = .new(1);
+  static const InputMapping firstPenButton = .preset(eraserPreset);
+  static const InputMapping secondPenButton = .preset(eraserPreset);
   static const InputMapping touch = .new(InputMapping.handToolValue);
 }
 
@@ -410,7 +413,8 @@ sealed class InputConfiguration with _$InputConfiguration {
         .mouse => getMouseMapping(buttons),
         PointerDeviceKind.stylus
             when (buttons & kSecondaryStylusButton) != 0 ||
-                (buttons & kFallbackSecondaryStylusButton) != 0 =>
+                (buttons & kFallbackSecondaryStylusButton) != 0 ||
+                (buttons & 0x40) != 0 =>
           secondPenButton,
         PointerDeviceKind.stylus when (buttons & kPrimaryStylusButton) != 0 =>
           firstPenButton,
@@ -696,7 +700,7 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
     @Default(ThemeDensity.system) ThemeDensity density,
     double? limitViewportMultiplier,
     @Default(false) bool limitViewportPositive,
-    @Default('') String localeTag,
+    @Default('vi') String localeTag,
     @Default('') String documentPath,
     @Default(1) double panGestureSensitivity,
     @Default(1) double zoomGestureSensitivity,
@@ -711,7 +715,7 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
     bool? penOnlyInput,
     @Default(true) bool showPenOnlyToggle,
     @Default(true) bool inputGestures,
-    @Default('') String design,
+    @Default(kDefaultDesignName) String design,
     @Default(BannerVisibility.always) BannerVisibility bannerVisibility,
     @Default([])
     @JsonKey(includeFromJson: false, includeToJson: false)
@@ -774,7 +778,7 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
     SimpleToolbarVisibility simpleToolbarVisibility,
     @Default(OptionsPanelPosition.top)
     OptionsPanelPosition optionsPanelPosition,
-    @Default(RenderResolution.normal) RenderResolution renderResolution,
+    @Default(RenderResolution.performance) RenderResolution renderResolution,
     @Default(true) bool moveOnGesture,
     @Default(true) bool rotateOnGesture,
     @Default([]) List<String> swamps,
@@ -784,6 +788,12 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
     @Default(true) bool showNavigatorPreviews,
     @Default(false) bool bringMovedElementsToFront,
     @Default([]) List<PackAssetLocation> favoriteTools,
+    @Default(false) bool notebookMode,
+    @Default('a4') String notebookPaperPreset,
+    @Default(false) bool notebookLandscape,
+    @Default('plain') String notebookPaperTemplate,
+    @Default(24.0) double notebookCameraMargin,
+    @Default(true) bool showNotebookFrameInCanvas,
   }) = _ButterflySettings;
 
   factory ButterflySettings.fromJson(Map<String, dynamic> json) =>
@@ -811,15 +821,7 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
     final connections =
         prefs.getStringList('connections')?.map((encoded) {
           final serialized = json.decode(encoded) as Map<String, dynamic>;
-          final storage = ExternalStorageMapper.fromMap(serialized);
-          final encryptionEnabled = serialized[connectionEncryptionEnabledKey];
-          if (encryptionEnabled is! bool) return storage;
-          return storage.copyWith(
-            extra: {
-              ...storage.extra,
-              connectionEncryptionEnabledKey: encryptionEnabled,
-            },
-          );
+          return ExternalStorageMapper.fromMap(serialized);
         }).toList() ??
         const [];
     return ButterflySettings(
@@ -827,7 +829,7 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
           ? prefs.getDouble('limit_viewport_multiplier')
           : null,
       limitViewportPositive: prefs.getBool('limit_viewport_positive') ?? false,
-      localeTag: prefs.getString('locale') ?? '',
+      localeTag: prefs.getString('locale') ?? 'vi',
       penOnlyInput: prefs.containsKey('pen_only_input')
           ? prefs.getBool('pen_only_input')
           : null,
@@ -865,7 +867,7 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
           if (entry.value is num && (entry.value as num).isFinite)
             entry.key: (entry.value as num).toDouble(),
       },
-      design: prefs.getString('design') ?? '',
+      design: prefs.getString('design') ?? kDefaultDesignName,
       bannerVisibility: prefs.containsKey('banner_visibility')
           ? _enumByNameOr(
               BannerVisibility.values,
@@ -933,9 +935,23 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
       backupRemote: prefs.getString('backup_remote') ?? '',
       backupIntervalMinutes: _readBackupIntervalMinutes(prefs),
       lastBackup: DateTime.tryParse(prefs.getString('last_backup') ?? ''),
-      inputConfiguration: InputConfiguration.fromJson(
-        _decodeJsonMapOrEmpty(prefs.getString('input_configuration')),
-      ),
+      inputConfiguration: () {
+        var config = InputConfiguration.fromJson(
+          _decodeJsonMapOrEmpty(prefs.getString('input_configuration')),
+        );
+        if (prefs.getBool('migrated_spen_eraser_v2') != true) {
+          prefs.setBool('migrated_spen_eraser_v2', true);
+          config = config.copyWith(
+            firstPenButton: InputMappingDefault.firstPenButton,
+            secondPenButton: InputMappingDefault.secondPenButton,
+          );
+          prefs.setString(
+            'input_configuration',
+            json.encode(config.toJson()),
+          );
+        }
+        return config;
+      }(),
       collaboration: CollaborationSettings.fromJson(
         _decodeJsonMapOrEmpty(prefs.getString('collaboration')),
       ),
@@ -1058,9 +1074,9 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
           ? _enumByNameOr(
               RenderResolution.values,
               prefs.getString('render_resolution'),
-              RenderResolution.normal,
+              RenderResolution.performance,
             )
-          : RenderResolution.normal,
+          : RenderResolution.performance,
       moveOnGesture: prefs.getBool('move_on_gesture') ?? true,
       rotateOnGesture: prefs.getBool('rotate_on_gesture') ?? true,
       swamps: prefs.getStringList('swamps') ?? [],
@@ -1095,6 +1111,15 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
               .nonNulls
               .toList() ??
           [],
+      notebookMode: prefs.getBool('notebook_mode') ?? false,
+      notebookPaperPreset: prefs.getString('notebook_paper_preset') ?? 'a4',
+      notebookLandscape: prefs.getBool('notebook_landscape') ?? false,
+      notebookPaperTemplate:
+          prefs.getString('notebook_paper_template') ?? 'plain',
+      notebookCameraMargin:
+          (prefs.getDouble('notebook_camera_margin') ?? 24.0).clamp(0.0, 48.0),
+      showNotebookFrameInCanvas:
+          prefs.getBool('show_notebook_frame_in_canvas') ?? true,
     );
   }
 
@@ -1266,6 +1291,18 @@ sealed class ButterflySettings with _$ButterflySettings, LeapSettings {
       'favorite_tools',
       favoriteTools.map((e) => json.encode(e.toJson())).toList(),
     );
+    await prefs.setBool('notebook_mode', notebookMode);
+    await prefs.setString('notebook_paper_preset', notebookPaperPreset);
+    await prefs.setBool('notebook_landscape', notebookLandscape);
+    await prefs.setString('notebook_paper_template', notebookPaperTemplate);
+    await prefs.setDouble(
+      'notebook_camera_margin',
+      notebookCameraMargin.clamp(0.0, 48.0),
+    );
+    await prefs.setBool(
+      'show_notebook_frame_in_canvas',
+      showNotebookFrameInCanvas,
+    );
   }
 
   ExternalStorage? getRemote(String? identifier) {
@@ -1325,19 +1362,14 @@ class SettingsCubit(SharedPreferences prefs)
 
   void setTheme(BuildContext context, [ThemeMode? theme]) {
     if (kIsWeb || !isWindow) return;
-    final brightness = switch (theme ?? state.theme) {
-      .light => Brightness.light,
-      .dark => Brightness.dark,
-      .system => MediaQuery.platformBrightnessOf(context),
-    };
-    windowManager.setBrightness(brightness);
+    windowManager.setBrightness(Brightness.light);
   }
 
   Future<void> changeTheme(ThemeMode theme, [BuildContext? modify]) async {
     if (modify != null) {
-      setTheme(modify, theme);
+      setTheme(modify, ThemeMode.light);
     }
-    emit(state.copyWith(theme: theme));
+    emit(state.copyWith(theme: ThemeMode.light));
     return save();
   }
 
@@ -1654,6 +1686,13 @@ class SettingsCubit(SharedPreferences prefs)
     return save();
   }
 
+  Future<void> toggleZoomControlsVisibility() {
+    final next = state.cameraControlsVisibility == .hidden
+        ? CameraControlsVisibility.always
+        : CameraControlsVisibility.hidden;
+    return changeCameraControlsVisibility(next);
+  }
+
   Future<void> changeZoomPanelControls(ZoomPanelControls value) {
     emit(state.copyWith(zoomPanelControls: value));
     return save();
@@ -1715,12 +1754,6 @@ class SettingsCubit(SharedPreferences prefs)
   }
 
   Future<void> deleteRemote(String identifier) async {
-    final remote = state.connections
-        .whereType<RemoteStorage>()
-        .firstWhereOrNull((storage) => storage.identifier == identifier);
-    if (remote != null) {
-      await connectionEncryptionPasswordStorage.delete(remote);
-    }
     emit(
       state.copyWith(
         connections: state.connections
@@ -1738,7 +1771,6 @@ class SettingsCubit(SharedPreferences prefs)
         lastBackup: state.backupRemote == identifier ? null : state.lastBackup,
       ),
     );
-    await const FlutterSecureStorage().delete(key: 'connections/$identifier');
     return save();
   }
 
@@ -1747,24 +1779,7 @@ class SettingsCubit(SharedPreferences prefs)
     return save();
   }
 
-  Future<void> enableConnectionEncryption(String identifier) async {
-    var changed = false;
-    final connections = state.connections.map((storage) {
-      if (storage is! RemoteStorage ||
-          storage.identifier != identifier ||
-          storage.isConnectionEncryptionEnabled) {
-        return storage;
-      }
-      changed = true;
-      return storage.copyWith(
-        extra: {...storage.extra, connectionEncryptionEnabledKey: true},
-      );
-    }).toList();
-    if (!changed) return;
-
-    emit(state.copyWith(connections: connections));
-    await save();
-  }
+  Future<void> enableConnectionEncryption(String identifier) async {}
 
   Future<void> addCache(String identifier, String current) async {
     current = _normalizeCachePath(current);
@@ -2180,6 +2195,36 @@ class SettingsCubit(SharedPreferences prefs)
       favorites.add(template);
     }
     emit(state.copyWith(favoriteTools: favorites));
+    return save();
+  }
+
+  Future<void> changeNotebookMode(bool value) {
+    emit(state.copyWith(notebookMode: value));
+    return save();
+  }
+
+  Future<void> changeNotebookPaperPreset(String value) {
+    emit(state.copyWith(notebookPaperPreset: value));
+    return save();
+  }
+
+  Future<void> changeNotebookLandscape(bool value) {
+    emit(state.copyWith(notebookLandscape: value));
+    return save();
+  }
+
+  Future<void> changeNotebookPaperTemplate(String value) {
+    emit(state.copyWith(notebookPaperTemplate: value));
+    return save();
+  }
+
+  Future<void> changeNotebookCameraMargin(double value) {
+    emit(state.copyWith(notebookCameraMargin: value.clamp(0.0, 48.0)));
+    return save();
+  }
+
+  Future<void> changeShowNotebookFrameInCanvas(bool value) {
+    emit(state.copyWith(showNotebookFrameInCanvas: value));
     return save();
   }
 }

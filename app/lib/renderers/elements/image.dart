@@ -1,6 +1,16 @@
 part of '../renderer.dart';
 
 class ImageRenderer extends Renderer<ImageElement> {
+  static final Paint _fastPaint = Paint()
+    ..filterQuality = FilterQuality.low
+    ..isAntiAlias = false;
+  static final Paint _mediumPaint = Paint()
+    ..filterQuality = FilterQuality.medium
+    ..isAntiAlias = true;
+  static final Paint _placeholderPaint = Paint()
+    ..color = Colors.grey.shade200
+    ..style = PaintingStyle.fill;
+
   final AsyncResource<({ui.Image image, int? bucket, double? scale})> _image;
   ui.Image? get image => _image.value?.image;
   int? get _renderedBucket => _image.value?.bucket;
@@ -91,10 +101,7 @@ class ImageRenderer extends Renderer<ImageElement> {
     final loadedImage = image;
     if (loadedImage == null) {
       // Render placeholder
-      final paint = Paint()
-        ..color = Colors.grey.shade200
-        ..style = PaintingStyle.fill;
-      canvas.drawRect(rect, paint);
+      canvas.drawRect(rect, _placeholderPaint);
       return;
     }
     final currentScale = transform.size * transform.pixelRatio;
@@ -103,10 +110,7 @@ class ImageRenderer extends Renderer<ImageElement> {
         (_renderedScale != null &&
             _renderedScale! > 0 &&
             (_renderedScale! - currentScale).abs() > _renderedScale! * 0.15);
-    final paint = Paint()
-      ..filterQuality =
-          isFastZoom ? FilterQuality.low : FilterQuality.medium
-      ..isAntiAlias = !isFastZoom;
+    final paint = isFastZoom ? _fastPaint : _mediumPaint;
 
     final signedSize = _signedSize;
     canvas.save();
@@ -165,18 +169,18 @@ class ImageRenderer extends Renderer<ImageElement> {
     DocumentLoaded blocState,
     CameraTransform renderTransform,
   ) async {
-    final isZooming =
-        editorController.rendererCubit.isZoomInteracting ||
+    final isInteracting =
+        editorController.rendererCubit.isCameraInteracting ||
         renderTransform.friction != null;
-    if (isZooming && image != null) return;
+    if (isInteracting && image != null) return;
 
     final scale = renderTransform.size * renderTransform.pixelRatio;
     final renderRect = rect;
     final maxSide = max(renderRect.width.abs(), renderRect.height.abs());
-    final effectiveScale = isZooming ? scale * 0.5 : scale;
+    final effectiveScale = isInteracting ? scale * 0.5 : scale;
     final desiredBucket = AssetService.quantizeImageDimension(
       maxSide > 0 ? maxSide * effectiveScale : 1024,
-      lowRes: isZooming,
+      lowRes: isInteracting,
     );
     if (image != null && _renderedBucket == desiredBucket) return;
 
@@ -189,7 +193,7 @@ class ImageRenderer extends Renderer<ImageElement> {
           (_) async => (image: cachedPreview, bucket: -1, scale: 0.0),
         );
         editorController.rendererCubit.refreshRepaint();
-        if (isZooming) return;
+        if (isInteracting) return;
       }
     }
 

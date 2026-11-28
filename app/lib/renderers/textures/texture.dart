@@ -15,6 +15,7 @@ void drawSurfaceTextureOnCanvas(
   Size size, [
   Offset translation = .zero,
   bool extraLines = false,
+  double cameraScale = 1,
 ]) => switch (texture) {
   PatternTexture e => drawPatternTextureOnCanvas(
     e,
@@ -24,6 +25,7 @@ void drawSurfaceTextureOnCanvas(
     size,
     translation,
     extraLines,
+    cameraScale,
   ),
 };
 

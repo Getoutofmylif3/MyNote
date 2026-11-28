@@ -1,5 +1,11 @@
 part of '../view.dart';
 
+const int _kStylusSideButtonMask =
+    kPrimaryStylusButton |
+    kSecondaryStylusButton |
+    kFallbackSecondaryStylusButton |
+    0x40;
+
 class _ViewportInputCoordinator {
   _ViewportInputCoordinator(this._settleSlide, this._context) {
     HardwareKeyboard.instance.addHandler(_handleKey);
@@ -8,12 +14,31 @@ class _ViewportInputCoordinator {
   final void Function(TransformCubit transformCubit) _settleSlide;
   final BuildContext _context;
   final Map<int, PointerDeviceKind> _activePointers = {};
+  final Set<int> _rejectedTouchPointers = {};
   final Map<int, PointerDeviceKind> _pointerKinds = {};
   final PointerShortcutManager _shortcutManager = .new();
   int? _heldShortcutKeyId;
+  int? _fastStylusPointer;
+  bool _stylusButtonErasing = false;
+  bool _hoverStylusButtonErasing = false;
+  bool _scaleRejectedByStylus = false;
   // Keep pointer and gesture callbacks in delivery order during tool changes.
   Lock _inputLock = .new();
   int _inputGeneration = 0;
+
+  static bool _isStylusKind(PointerDeviceKind kind) =>
+      kind == .stylus || kind == .invertedStylus;
+
+  bool _hasStylusSideButton(PointerEvent event) =>
+      event.kind == .stylus && (event.buttons & _kStylusSideButtonMask) != 0;
+
+  bool get _hasActiveStylusPointer =>
+      _activePointers.values.any(_isStylusKind);
+
+  // Only block touch while a stylus is actively in contact with the screen.
+  // Artificial post-lift/hover lockouts (350-1500ms) caused severe delay when
+  // panning or zooming immediately after finishing a stroke.
+  bool get _isStylusBlockingTouch => _hasActiveStylusPointer;
 
   double _gestureScale = 1;
   double _gestureRotation = 0;
@@ -24,6 +49,7 @@ class _ViewportInputCoordinator {
   int? _rulerPointer;
   ({int pointer, Offset center, Offset previous})? _rotationDrag;
   bool _cameraRotationGesture = false;
+  bool _cameraGestureActive = false;
 
   bool _rotationShortcutPressed(HardwareKeyboard keyboard) {
     final activator = keybinder.getActivator(rotateDragShortcut.id);
@@ -42,13 +68,26 @@ class _ViewportInputCoordinator {
     _inputLock = .new();
     _shortcutManager.reset();
     _activePointers.clear();
+    _rejectedTouchPointers.clear();
     _pointerKinds.clear();
     _rotationDrag = null;
     _cameraRotationGesture = false;
+    if (_cameraGestureActive) {
+      _cameraGestureActive = false;
+      if (_context.mounted) {
+        try {
+          _context.read<EditorController>().rendererCubit.endCameraInteraction();
+        } catch (_) {}
+      }
+    }
     _resetRulerInteraction();
     _handlerHandlesScaleGesture = null;
     _gestureHandler = null;
     _heldShortcutKeyId = null;
+    _fastStylusPointer = null;
+    _stylusButtonErasing = false;
+    _hoverStylusButtonErasing = false;
+    _scaleRejectedByStylus = false;
   }
 
   void dispose() {
@@ -96,6 +135,7 @@ class _ViewportInputCoordinator {
 
   bool _isTouchMoveGesture(EditorController controller) =>
       controller.inputCubit.moveEnabled &&
+      controller.inputCubit.state.pointers.isNotEmpty &&
       controller.inputCubit.state.pointers.every(
         (pointer) => _pointerKinds[pointer] == .touch,
       );
@@ -116,37 +156,104 @@ class _ViewportInputCoordinator {
     callback();
   });
 
+  void _cancelPenPointers(List<int> pointers, _PointerInputContext input) {
+    final toolState = input.cubit.toolCubit.state;
+    final handlers = <Handler?>{
+      input.getHandler(),
+      toolState.handler,
+      toolState.temporaryHandler,
+    };
+    for (final handler in handlers) {
+      if (handler is PenHandler) {
+        for (final p in pointers) {
+          handler.cancelPointer(p, input.bloc);
+        }
+      }
+    }
+  }
+
+  void _rejectTouchPointers(
+    List<int> touchPointers,
+    _PointerInputContext input,
+  ) {
+    if (touchPointers.isEmpty) return;
+    _scaleRejectedByStylus = true;
+    for (final p in touchPointers) {
+      _activePointers.remove(p);
+      _rejectedTouchPointers.add(p);
+    }
+    _cancelPenPointers(touchPointers, input);
+    unawaited(
+      _withInputLock(() async {
+        for (final p in touchPointers) {
+          input.cubit.inputCubit.removePointer(p);
+          _pointerKinds.remove(p);
+          _shortcutManager.pointerCancel(
+            PointerCancelEvent(pointer: p, kind: PointerDeviceKind.touch),
+          );
+        }
+        input.cubit.inputCubit.removeButtons();
+        if (_fastStylusPointer == null) {
+          _handlerHandlesScaleGesture = null;
+          _gestureHandler = null;
+          input.cubit.toolCubit.resetReleaseHandler(
+            input.bloc,
+            input.cubit.rendererCubit,
+          );
+        }
+      }),
+    );
+  }
+
   bool handlePointer(
     PointerEvent event,
     _PointerInputContext input, {
     required double touchBottom,
   }) {
     final pointer = event.pointer;
+    if (_rejectedTouchPointers.contains(pointer)) {
+      if (event is PointerUpEvent || event is PointerCancelEvent) {
+        _rejectedTouchPointers.remove(pointer);
+        if (_rejectedTouchPointers.isEmpty && !_isStylusBlockingTouch) {
+          _scaleRejectedByStylus = false;
+        }
+      }
+      return false;
+    }
+
     if (event is PointerDownEvent) {
       if (event.kind == .touch &&
-          (event.position.dy >= touchBottom ||
-              _activePointers.values.any(
-                (kind) => kind == .stylus || kind == .invertedStylus,
-              ))) {
+          (event.position.dy >= touchBottom || _isStylusBlockingTouch)) {
         return false;
+      }
+      if (event.kind == .touch &&
+          !_isStylusBlockingTouch &&
+          _rejectedTouchPointers.isEmpty) {
+        _scaleRejectedByStylus = false;
       }
       // Palm-before-stylus rejection: if finger/palm touched right before S Pen,
       // cancel active touch pointers so S Pen immediately writes cleanly.
-      if (event.kind == .stylus || event.kind == .invertedStylus) {
+      if (_isStylusKind(event.kind)) {
         final touchPointers = _activePointers.entries
             .where((entry) => entry.value == .touch)
             .map((entry) => entry.key)
             .toList();
         if (touchPointers.isNotEmpty) {
+          _scaleRejectedByStylus = true;
           for (final p in touchPointers) {
             _activePointers.remove(p);
+            _rejectedTouchPointers.add(p);
           }
+          _cancelPenPointers(touchPointers, input);
           _activePointers[pointer] = event.kind;
           unawaited(
             _withInputLock(() async {
               for (final p in touchPointers) {
                 input.cubit.inputCubit.removePointer(p);
                 _pointerKinds.remove(p);
+                _shortcutManager.pointerCancel(
+                  PointerCancelEvent(pointer: p, kind: PointerDeviceKind.touch),
+                );
               }
               input.cubit.inputCubit.removeButtons();
               _handlerHandlesScaleGesture = null;
@@ -162,11 +269,174 @@ class _ViewportInputCoordinator {
         }
       }
       _activePointers[pointer] = event.kind;
+
+      // Zero-latency synchronous path for touch navigation (1-finger pan &
+      // 2-finger pinch-zoom) so panning/zooming immediately after lifting S Pen
+      // never waits behind async _inputLock queues.
+      if (event.kind == .touch &&
+          !_inputLock.locked &&
+          !_cameraRotationGesture &&
+          _heldShortcutKeyId == null &&
+          HardwareKeyboard.instance.logicalKeysPressed.isEmpty) {
+        final cubit = input.cubit;
+        final config =
+            input.context.read<SettingsCubit>().state.inputConfiguration;
+        final forceTouchPan =
+            cubit.inputCubit.singleFingerTouchPanEnabled &&
+            !cubit.isEditingText;
+        final hasRepeatedTap = config.hasRepeatedTapShortcut(
+          event.kind,
+          event.buttons,
+        );
+        if (forceTouchPan && !hasRepeatedTap) {
+          final isFirstPointer = cubit.inputCubit.state.pointers.isEmpty;
+          if (isFirstPointer) {
+            _settleSlide(cubit.transformCubit);
+          }
+          _shortcutManager.pointerDown(
+            event,
+            config,
+            allowRepeatedTap: false,
+          );
+          _pointerKinds[pointer] = event.kind;
+          cubit.inputCubit.addPointer(pointer);
+          cubit.inputCubit.setButtons(event.buttons);
+          cubit.toolCubit.changeTemporaryHandlerMove(cubit.rendererCubit);
+          _handlerHandlesScaleGesture = false;
+          return true;
+        }
+      }
+
+      // Unified zero-latency synchronous path for normal stylus ink strokes:
+      // Down -> Move -> Up -> Cancel all execute synchronously in strict FIFO
+      // order so moves can never run before down or after up.
+      if (event.kind == .stylus &&
+          !_hasStylusSideButton(event) &&
+          !_stylusButtonErasing &&
+          !_hoverStylusButtonErasing &&
+          !_inputLock.locked &&
+          _activePointers.length == 1 &&
+          _heldShortcutKeyId == null &&
+          HardwareKeyboard.instance.logicalKeysPressed.isEmpty) {
+        final handler = input.getHandler();
+        final config =
+            input.context.read<SettingsCubit>().state.inputConfiguration;
+        final eventContext = input.getEventContext();
+        final penMappedToActive =
+            config.pen == const InputMapping(InputMapping.activeToolValue);
+        final hasRepeatedTap =
+            !handler.handlesRepeatedTap(event, eventContext) &&
+            config.hasRepeatedTapShortcut(event.kind, event.buttons);
+        if (handler is PenHandler &&
+            penMappedToActive &&
+            !hasRepeatedTap &&
+            RulerHandler.getInteractiveRuler(
+                  input.cubit.toolCubit.state,
+                  handler,
+                  event.localPosition,
+                  eventContext.viewportSize,
+                ) ==
+                null) {
+          final cubit = input.cubit;
+          _cameraRotationGesture = false;
+          _settleSlide(cubit.transformCubit);
+          _handlerHandlesScaleGesture = true;
+          cubit.inputCubit.detectPen(true);
+          _shortcutManager.cancelPendingClickShortcut();
+          _pointerKinds[pointer] = event.kind;
+          cubit.inputCubit.addPointer(pointer);
+          cubit.inputCubit.setButtons(event.buttons);
+          _fastStylusPointer = pointer;
+          handler.onPointerDown(event, eventContext);
+          return true;
+        }
+      }
     } else if (!_activePointers.containsKey(pointer)) {
       // Ignore the rest of a sequence if its down was filtered out.
       return false;
+    } else if (event is PointerMoveEvent) {
+      if (_fastStylusPointer == pointer) {
+        if (!_hasStylusSideButton(event) &&
+            !_stylusButtonErasing &&
+            !_cameraRotationGesture &&
+            _ruler == null &&
+            !_inputLock.locked &&
+            input.cubit.transformCubit.state.friction == null) {
+          final handler = input.getHandler();
+          if (handler is PenHandler) {
+            handler.onPointerMove(event, input.getEventContext());
+            return true;
+          }
+        }
+        _fastStylusPointer = null;
+      }
+      // Zero-latency synchronous path for stylus erasing (both toolbar Eraser
+      // and S Pen side-button Eraser): bypasses _inputLock serialization and
+      // 120Hz updateLastPosition emits so EraserHandler's own coalescing queue
+      // tracks the stylus at full display refresh rate.
+      if (_isStylusKind(event.kind) &&
+          !_inputLock.locked &&
+          !_cameraRotationGesture &&
+          _ruler == null &&
+          _isHandlerGesture) {
+        final handler = input.getHandler();
+        if (handler is EraserHandler &&
+            (!_stylusButtonErasing || _hasStylusSideButton(event))) {
+          unawaited(handler.onPointerMove(event, input.getEventContext()));
+          return true;
+        }
+      }
+      // Fast synchronous bypass for touch navigation pointer moves: avoids
+      // queueing 180-240 async _inputLock closures/sec and EditorInputCubit
+      // emits while ScaleGestureRecognizer drives pan/zoom directly.
+      if (event.kind == .touch &&
+          !_inputLock.locked &&
+          !_cameraRotationGesture &&
+          _ruler == null &&
+          _handlerHandlesScaleGesture == false &&
+          _isTouchMoveGesture(input.cubit)) {
+        final result = _shortcutManager.pointerMove(event);
+        if (result.releasedEvents.isEmpty) {
+          return true;
+        }
+        unawaited(
+          _withInputLock(() => _replayPointerEvents(result.releasedEvents, input)),
+        );
+        return true;
+      }
     } else if (event is PointerUpEvent || event is PointerCancelEvent) {
       _activePointers.remove(pointer);
+      if (_isStylusKind(event.kind) &&
+          !_hasActiveStylusPointer &&
+          _rejectedTouchPointers.isEmpty) {
+        _scaleRejectedByStylus = false;
+      }
+      if (_fastStylusPointer == pointer) {
+        _fastStylusPointer = null;
+        if (!_inputLock.locked) {
+          final cubit = input.cubit;
+          if (event is PointerUpEvent) {
+            cubit.inputCubit.updateLastPosition(event.localPosition);
+            final handler = input.getHandler();
+            if (_isHandlerGesture && handler is PenHandler) {
+              handler.onPointerUp(event, input.getEventContext());
+            }
+            cubit.inputCubit.removePointer(pointer);
+            _pointerKinds.remove(pointer);
+            if (cubit.inputCubit.state.pointers.isEmpty) {
+              _stylusButtonErasing = false;
+              _handlerHandlesScaleGesture = null;
+              cubit.toolCubit.resetReleaseHandler(
+                input.bloc,
+                cubit.rendererCubit,
+              );
+            }
+          } else if (event is PointerCancelEvent) {
+            _handlePointerCancel(event, input);
+          }
+          return true;
+        }
+      }
     }
 
     unawaited(
@@ -175,12 +445,69 @@ class _ViewportInputCoordinator {
           PointerDownEvent() => _handlePointerDown(event, input),
           PointerMoveEvent() => _handlePointerMove(event, input),
           PointerUpEvent() => _handlePointerUp(event, input),
-          PointerCancelEvent() => _handlePointerCancel(event, input.cubit),
+          PointerCancelEvent() => _handlePointerCancel(event, input),
           _ => null,
         },
       ),
     );
     return true;
+  }
+
+  Future<void> _activateTemporaryEraser(_PointerInputContext input) async {
+    final cubit = input.cubit;
+    if (cubit.toolCubit.state.temporaryHandler is EraserHandler) return;
+    final docState = input.state;
+    final existingEraser = docState is DocumentLoadSuccess
+        ? docState.info.tools.whereType<EraserTool>().firstOrNull
+        : null;
+    final eraserTool = existingEraser ?? Tool.eraser(mode: EraserMode.path);
+    await cubit.toolCubit.changeTemporaryHandler(
+      input.context,
+      cubit,
+      eraserTool,
+      bloc: input.bloc,
+      temporaryState: TemporaryState.removeAfterRelease,
+      allowBake: false,
+    );
+  }
+
+  void handlePointerHover(
+    PointerHoverEvent event,
+    _PointerInputContext input,
+  ) {
+    final cubit = input.cubit;
+    if (_isStylusKind(event.kind)) {
+      cubit.inputCubit.detectPen(true);
+    } else {
+      cubit.inputCubit.updateLastPosition(event.localPosition);
+    }
+    if (_hasStylusSideButton(event)) {
+      if (!_hoverStylusButtonErasing &&
+          input.getHandler() is! EraserHandler &&
+          _activePointers.isEmpty) {
+        _hoverStylusButtonErasing = true;
+        unawaited(
+          _withInputLock(() async {
+            if (!_hoverStylusButtonErasing) return;
+            await _activateTemporaryEraser(input);
+            if (_context.mounted) {
+              input.getHandler().onPointerHover(event, input.getEventContext());
+            }
+          }),
+        );
+        return;
+      }
+    } else if (event.kind == .stylus && _hoverStylusButtonErasing) {
+      _hoverStylusButtonErasing = false;
+      if (_activePointers.isEmpty) {
+        cubit.toolCubit.resetTemporaryHandler(
+          input.bloc,
+          true,
+          cubit.rendererCubit,
+        );
+      }
+    }
+    input.getHandler().onPointerHover(event, input.getEventContext());
   }
 
   Future<void> _handlePointerDown(
@@ -214,9 +541,12 @@ class _ViewportInputCoordinator {
       }
     }
     if (_cameraRotationGesture) return;
-    if (!skipShortcuts && cubit.inputCubit.state.pointers.isEmpty) {
+    if (_isStylusKind(event.kind) ||
+        (!skipShortcuts && cubit.inputCubit.state.pointers.isEmpty)) {
       _settleSlide(cubit.transformCubit);
-      _handlerHandlesScaleGesture = event.kind == .trackpad ? false : null;
+      if (!skipShortcuts && cubit.inputCubit.state.pointers.isEmpty) {
+        _handlerHandlesScaleGesture = event.kind == .trackpad ? false : null;
+      }
     }
     if (!skipShortcuts) {
       if (event.kind == .stylus || event.kind == .invertedStylus) {
@@ -257,8 +587,31 @@ class _ViewportInputCoordinator {
         event.kind == .touch &&
         cubit.inputCubit.singleFingerTouchPanEnabled &&
         !cubit.isEditingText;
-    if (forceTouchPan || handler.canChange(event, eventContext)) {
-      await _changeTemporaryTool(event.kind, event.buttons, input);
+    if (_hasStylusSideButton(event)) {
+      _stylusButtonErasing = true;
+      _hoverStylusButtonErasing = false;
+      await _activateTemporaryEraser(input);
+    } else {
+      if (_hoverStylusButtonErasing) {
+        _hoverStylusButtonErasing = false;
+        cubit.toolCubit.resetTemporaryHandler(
+          input.bloc,
+          true,
+          cubit.rendererCubit,
+        );
+      }
+      _stylusButtonErasing = false;
+      final skipStylusToolChange =
+          event.kind == .stylus &&
+          (event.buttons & _kStylusSideButtonMask) == 0 &&
+          !forceTouchPan &&
+          handler is! GeneralHandHandler &&
+          input.context.read<SettingsCubit>().state.inputConfiguration.pen ==
+              const InputMapping(InputMapping.activeToolValue);
+      if (!skipStylusToolChange &&
+          (forceTouchPan || handler.canChange(event, eventContext))) {
+        await _changeTemporaryTool(event.kind, event.buttons, input);
+      }
     }
     if (!_isCurrentInput(generation)) return;
     if (forceTouchPan || _isTouchMoveGesture(cubit)) {
@@ -327,6 +680,28 @@ class _ViewportInputCoordinator {
     if (_isTouchMoveGesture(cubit)) {
       return;
     }
+    // Support pressing or releasing the S Pen side button mid-stroke.
+    if (event.kind == .stylus) {
+      if (_hasStylusSideButton(event)) {
+        if (!_stylusButtonErasing && input.getHandler() is! EraserHandler) {
+          await input.getHandler().resetInput(input.bloc);
+          if (!_isCurrentInput(generation)) return;
+          _stylusButtonErasing = true;
+          await _activateTemporaryEraser(input);
+          if (!_isCurrentInput(generation)) return;
+        }
+      } else if (_stylusButtonErasing) {
+        _stylusButtonErasing = false;
+        await input.getHandler().resetInput(input.bloc);
+        if (!_isCurrentInput(generation)) return;
+        cubit.toolCubit.resetTemporaryHandler(
+          input.bloc,
+          true,
+          cubit.rendererCubit,
+        );
+        return;
+      }
+    }
     if (_isHandlerGesture) {
       await input.getHandler().onPointerMove(event, input.getEventContext());
     }
@@ -389,6 +764,8 @@ class _ViewportInputCoordinator {
     _pointerKinds.remove(event.pointer);
     if (wasRulerInteraction) cubit.inputCubit.removeButtons();
     if (cubit.inputCubit.state.pointers.isEmpty) {
+      _stylusButtonErasing = false;
+      _handlerHandlesScaleGesture = null;
       cubit.toolCubit.resetReleaseHandler(input.bloc, cubit.rendererCubit);
     }
   }
@@ -414,7 +791,11 @@ class _ViewportInputCoordinator {
     }
   }
 
-  void _handlePointerCancel(PointerCancelEvent event, EditorController cubit) {
+  void _handlePointerCancel(
+    PointerCancelEvent event,
+    _PointerInputContext input,
+  ) {
+    final cubit = input.cubit;
     if (_cameraRotationGesture) {
       if (_rotationDrag?.pointer == event.pointer) _rotationDrag = null;
       cubit.inputCubit.removePointer(event.pointer);
@@ -425,14 +806,19 @@ class _ViewportInputCoordinator {
     if (_shortcutManager.pointerCancel(event)) {
       return;
     }
+    final handler = input.getHandler();
+    if (handler is PenHandler) {
+      handler.cancelPointer(event.pointer, input.bloc);
+    }
     _resetRulerInteraction();
     cubit.inputCubit.removePointer(event.pointer);
     _pointerKinds.remove(event.pointer);
     cubit.inputCubit.removeButtons();
     if (cubit.inputCubit.state.pointers.isEmpty) {
+      _stylusButtonErasing = false;
       _handlerHandlesScaleGesture = null;
       cubit.toolCubit.resetReleaseHandler(
-        _context.read<DocumentBloc>(),
+        input.bloc,
         cubit.rendererCubit,
       );
     }
@@ -460,26 +846,49 @@ class _ViewportInputCoordinator {
   Future<void> handleScaleStart(
     ScaleStartDetails details,
     _PointerInputContext input,
-  ) => _withInputLock(() async {
-    final generation = _inputGeneration;
-
-    if (_cameraRotationGesture) return;
-
-    final bufferedEvents = _shortcutManager.cancelPendingClickShortcut();
-
-    if (bufferedEvents.isNotEmpty) {
-      await _replayPointerEvents(bufferedEvents, input);
+  ) {
+    if (!_inputLock.locked &&
+        !_cameraRotationGesture &&
+        _handlerHandlesScaleGesture == false &&
+        _ruler == null) {
+      final bufferedEvents = _shortcutManager.cancelPendingClickShortcut();
+      if (bufferedEvents.isEmpty) {
+        _startScaleGesture(details, input);
+        return Future.value();
+      }
+      return _withInputLock(() async {
+        final generation = _inputGeneration;
+        await _replayPointerEvents(bufferedEvents, input);
+        if (!_isCurrentInput(generation)) return;
+        _startScaleGesture(details, input);
+      });
     }
+    return _withInputLock(() async {
+      final generation = _inputGeneration;
 
-    if (!_isCurrentInput(generation)) return;
+      if (_cameraRotationGesture) return;
 
-    _startScaleGesture(details, input);
-  });
+      final bufferedEvents = _shortcutManager.cancelPendingClickShortcut();
+
+      if (bufferedEvents.isNotEmpty) {
+        await _replayPointerEvents(bufferedEvents, input);
+      }
+
+      if (!_isCurrentInput(generation)) return;
+
+      _startScaleGesture(details, input);
+    });
+  }
 
   void _startScaleGesture(
     ScaleStartDetails details,
     _PointerInputContext input,
   ) {
+    if (_scaleRejectedByStylus ||
+        _isStylusBlockingTouch ||
+        _rejectedTouchPointers.isNotEmpty) {
+      return;
+    }
     final cubit = input.cubit;
     final handler = input.getHandler();
     _gestureHandler = handler;
@@ -505,6 +914,11 @@ class _ViewportInputCoordinator {
       handler.onScaleStartAbort(details, eventContext);
     }
 
+    if (!_isHandlerGesture && _ruler == null && !_cameraGestureActive) {
+      _cameraGestureActive = true;
+      cubit.rendererCubit.beginCameraInteraction();
+    }
+
     _gestureScale = 1;
     _gestureRotation = 0;
     _gesturePointerCount = details.pointerCount;
@@ -513,7 +927,28 @@ class _ViewportInputCoordinator {
   Future<void> handleScaleUpdate(
     ScaleUpdateDetails details,
     _PointerInputContext input,
-  ) => handleGesture(() {
+  ) {
+    // Zero-latency synchronous fast path for camera pan/zoom when no async
+    // tool transition is in flight.
+    if (!_inputLock.locked &&
+        !_cameraRotationGesture &&
+        _handlerHandlesScaleGesture == false &&
+        _ruler == null) {
+      _applyScaleUpdate(details, input);
+      return Future.value();
+    }
+    return handleGesture(() => _applyScaleUpdate(details, input));
+  }
+
+  void _applyScaleUpdate(
+    ScaleUpdateDetails details,
+    _PointerInputContext input,
+  ) {
+    if (_scaleRejectedByStylus ||
+        _isStylusBlockingTouch ||
+        _rejectedTouchPointers.isNotEmpty) {
+      return;
+    }
     final handler = _gestureHandler ?? input.getHandler();
 
     final ruler = _ruler;
@@ -547,41 +982,70 @@ class _ViewportInputCoordinator {
     final panSensitivity = settings.panGestureSensitivity;
     final rotationDelta = details.rotation - _gestureRotation;
     _gestureRotation = details.rotation;
-    cubit.transformCubit.moveConstrained(
-      cubit.transformCubit.state.localToGlobalDelta(-details.focalPointDelta) *
+    final scaleDelta = details.scale / _gestureScale;
+    _gestureScale = details.scale;
+    final isZoomDelta = (scaleDelta - 1).abs() > 0.0005;
+    if (details.focalPointDelta.distanceSquared > 0.05) {
+      cubit.rendererCubit.notifyPanInteraction();
+    }
+    if (isZoomDelta) {
+      cubit.rendererCubit.notifyZoomInteraction();
+    }
+    cubit.transformCubit.transformGestureConstrained(
+      panDelta:
+          cubit.transformCubit.state.localToGlobalDelta(
+            -details.focalPointDelta,
+          ) *
           panSensitivity,
+      rotationDelta: settings.rotateOnGesture
+          ? rotationDelta * settings.rotationGestureSensitivity
+          : 0,
+      scaleDelta: isZoomDelta
+          ? (scaleDelta - 1) * settings.zoomGestureSensitivity + 1
+          : 1,
+      cursor: details.localFocalPoint,
       runtime: cubit,
       bloc: input.bloc,
       currentArea: input.state.currentArea,
     );
-    if (settings.rotateOnGesture) {
-      cubit.transformCubit.rotateConstrained(
-        rotationDelta * settings.rotationGestureSensitivity,
-        cursor: details.localFocalPoint,
-        runtime: cubit,
-      );
-    }
-
-    final scaleDelta = details.scale / _gestureScale;
-    final isZoomDelta = (scaleDelta - 1).abs() > 0.0005;
-    if (isZoomDelta) {
-      cubit.rendererCubit.notifyZoomInteraction();
-    }
-    cubit.transformCubit.zoomConstrained(
-      (scaleDelta - 1) * settings.zoomGestureSensitivity + 1,
-      cursor: details.localFocalPoint,
-      runtime: cubit,
-    );
-    _gestureScale = details.scale;
-    if (!cubit.rendererCubit.isZoomInteracting) {
+    if (!cubit.rendererCubit.isCameraInteracting) {
       _delayBakeUnlessSmooth(settings, input.delayBake);
     }
-  });
+  }
 
   Future<void> handleScaleEnd(
     ScaleEndDetails details,
     _PointerInputContext input,
-  ) => handleGesture(() {
+  ) {
+    if (!_inputLock.locked &&
+        !_cameraRotationGesture &&
+        _handlerHandlesScaleGesture == false &&
+        _ruler == null) {
+      _applyScaleEnd(details, input);
+      return Future.value();
+    }
+    return handleGesture(() => _applyScaleEnd(details, input));
+  }
+
+  void _applyScaleEnd(
+    ScaleEndDetails details,
+    _PointerInputContext input,
+  ) {
+    if (_scaleRejectedByStylus ||
+        _isStylusBlockingTouch ||
+        _rejectedTouchPointers.isNotEmpty) {
+      if (_cameraGestureActive) {
+        _cameraGestureActive = false;
+        input.cubit.rendererCubit.endCameraInteraction();
+      }
+      if (_activePointers.isEmpty &&
+          _rejectedTouchPointers.isEmpty &&
+          !_isStylusBlockingTouch) {
+        _scaleRejectedByStylus = false;
+      }
+      _gestureHandler = null;
+      return;
+    }
     final cubit = input.cubit;
     if (_ruler != null) {
       _resetRulerInteraction();
@@ -602,6 +1066,7 @@ class _ViewportInputCoordinator {
     if (isNavigation) {
       final settings = input.context.read<SettingsCubit>().state;
       final sensitivity = settings.panGestureSensitivity;
+      cubit.rendererCubit.notifyPanInteraction();
       cubit.rendererCubit.cancelDelayedBake();
       cubit.transformCubit.slideConstrained(
         cubit.transformCubit.state.localToGlobalDelta(
@@ -612,11 +1077,20 @@ class _ViewportInputCoordinator {
         runtime: cubit,
         currentArea: input.state.currentArea,
       );
-      _delayBakeUnlessSmooth(settings, input.delayBake);
+      if (_cameraGestureActive) {
+        _cameraGestureActive = false;
+        cubit.rendererCubit.endCameraInteraction();
+      }
+      if (!cubit.rendererCubit.isCameraInteracting) {
+        _delayBakeUnlessSmooth(settings, input.delayBake);
+      }
+    } else if (_cameraGestureActive) {
+      _cameraGestureActive = false;
+      cubit.rendererCubit.endCameraInteraction();
     }
     _resetRulerInteraction();
     cubit.inputCubit.removeButtons();
-  });
+  }
 
   void handlePointerSignal(
     PointerSignalEvent event,
@@ -646,6 +1120,7 @@ class _ViewportInputCoordinator {
       final panDelta = keyboard.isShiftPressed
           ? Offset(scrollDelta.dy, scrollDelta.dx)
           : scrollDelta;
+      cubit.rendererCubit.notifyPanInteraction();
       cubit.transformCubit.moveConstrained(
         cubit.transformCubit.state.localToGlobalDelta(panDelta),
         runtime: cubit,
@@ -661,7 +1136,7 @@ class _ViewportInputCoordinator {
         runtime: cubit,
       );
     }
-    if (!cubit.rendererCubit.isZoomInteracting) {
+    if (!cubit.rendererCubit.isCameraInteracting) {
       _delayBakeUnlessSmooth(settings, input.delayBake);
     }
   }
@@ -726,6 +1201,10 @@ class _ViewportInputCoordinator {
 
     switch (mapping) {
       case InputMapping(preset: final preset?):
+        if (preset == InputMappingDefault.eraserPreset) {
+          await _activateTemporaryEraser(input);
+          break;
+        }
         final tool = await context.read<ButterflyFileSystem>().getToolPreset(
           preset,
         );
@@ -734,7 +1213,11 @@ class _ViewportInputCoordinator {
           context,
           cubit,
           tool,
-          temporaryState: TemporaryState.removeAfterClick,
+          bloc: input.bloc,
+          temporaryState: preset == InputMappingDefault.eraserPreset
+              ? TemporaryState.removeAfterRelease
+              : TemporaryState.removeAfterClick,
+          allowBake: preset != InputMappingDefault.eraserPreset,
         );
       case InputMapping(value: InputMapping.handToolValue):
         cubit.toolCubit.changeTemporaryHandlerMove(cubit.rendererCubit);

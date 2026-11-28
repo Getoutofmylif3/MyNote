@@ -19,52 +19,6 @@ final _personalizationSettingsPage = SettingsLeapPage<ButterflySettings>(
   sections: {
     'content': SettingsLeapSection(
       settings: [
-        SettingsLeapEnumSetting(
-          displayName: (context) => AppLocalizations.of(context).theme,
-          icon: PhosphorIconsLight.eye,
-          values: ThemeMode.values,
-          read: (state) => state.theme,
-          write: (context, value) =>
-              context.read<SettingsCubit>().changeTheme(value, context),
-          valueLabel: (context, value) => switch (value) {
-            .system => AppLocalizations.of(context).systemTheme,
-            .light => AppLocalizations.of(context).lightTheme,
-            .dark => AppLocalizations.of(context).darkTheme,
-          },
-          valueLeadingBuilder: (context, value) => PhosphorIcon(switch (value) {
-            .system => PhosphorIconsLight.power,
-            .light => PhosphorIconsLight.sun,
-            .dark => PhosphorIconsLight.moon,
-          }),
-        ),
-        SettingsLeapListSetting<ButterflySettings, String>(
-          id: 'design',
-          displayName: (context) => AppLocalizations.of(context).design,
-          hintBuilder: (context) =>
-              AppLocalizations.of(context).designDescription,
-          icon: PhosphorIconsLight.palette,
-          options: [
-            SettingsLeapOption(
-              id: 'system',
-              value: '',
-              displayName: (context) =>
-                  AppLocalizations.of(context).systemTheme,
-              leadingBuilder: (context) =>
-                  ThemeBox(theme: getThemeData('', false)),
-            ),
-            for (final theme in getThemes())
-              SettingsLeapOption(
-                id: theme,
-                value: theme,
-                displayName: (context) => theme,
-                leadingBuilder: (context) =>
-                    ThemeBox(theme: getThemeData(theme, false)),
-              ),
-          ],
-          read: (state) => state.design,
-          write: (context, value) =>
-              context.read<SettingsCubit>().changeDesign(value),
-        ),
         SettingsLeapListSetting<ButterflySettings, String>(
           id: 'locale',
           displayName: (context) => AppLocalizations.of(context).locale,
@@ -156,6 +110,11 @@ final _personalizationSettingsPage = SettingsLeapPage<ButterflySettings>(
   },
 );
 
-String _localeName(BuildContext context, String locale) => locale.isNotEmpty
-    ? LocaleNames.of(context)?.nameOf(locale.replaceAll('-', '_')) ?? locale
-    : AppLocalizations.of(context).systemLocale;
+String _localeName(BuildContext context, String locale) {
+  if (locale.isEmpty) return AppLocalizations.of(context).systemLocale;
+  return switch (locale.toLowerCase()) {
+    'vi' => 'Tiếng Việt',
+    'en' => 'English',
+    _ => locale,
+  };
+}

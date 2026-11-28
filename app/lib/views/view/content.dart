@@ -36,11 +36,9 @@ void _reportDropError(BuildContext context, Object error, StackTrace stack) {
 }
 
 Handler _getViewportHandler(DocumentLoaded state, EditorController cubit) =>
-    state is DocumentPresentationState
-    ? state.handler
-    : cubit.toolCubit.getHandler(
-        editable: cubit.saveCubit.state.embedding?.editable != false,
-      );
+    cubit.toolCubit.getHandler(
+      editable: cubit.saveCubit.state.embedding?.editable != false,
+    );
 
 class _LoadedViewport extends StatelessWidget {
   const _LoadedViewport({
@@ -66,7 +64,6 @@ class _LoadedViewport extends StatelessWidget {
   Widget _buildInputSurface(
     BuildContext context,
     EditorController cubit,
-    RendererRuntimeState rendererState,
     _HandlerGetter getHandler,
   ) {
     EventContext getEventContext() =>
@@ -85,12 +82,18 @@ class _LoadedViewport extends StatelessWidget {
         input.handlePointer(event, pointerInput, touchBottom: touchBottom);
 
     final gestureSettings = MediaQuery.maybeGestureSettingsOf(context);
+    final responsiveScaleSettings = DeviceGestureSettings(
+      touchSlop: min(gestureSettings?.touchSlop ?? kTouchSlop, 5.0),
+    );
     final recognizers = <GestureRecognizer>[];
     GestureRecognizerFactory bind<T extends GestureRecognizer>(
       T Function() create,
-      void Function(T) configure,
-    ) => GestureRecognizerFactoryWithHandlers<T>(create, (recognizer) {
-      recognizers.add(recognizer..gestureSettings = gestureSettings);
+      void Function(T) configure, {
+      DeviceGestureSettings? overrideSettings,
+    }) => GestureRecognizerFactoryWithHandlers<T>(create, (recognizer) {
+      recognizers.add(
+        recognizer..gestureSettings = overrideSettings ?? gestureSettings,
+      );
       configure(recognizer);
     });
 
@@ -124,15 +127,19 @@ class _LoadedViewport extends StatelessWidget {
             getHandler().onLongPressEnd(details, getEventContext());
           });
         }),
-        ScaleGestureRecognizer: bind(ScaleGestureRecognizer.new, (recognizer) {
-          recognizer.dragStartBehavior = .start;
-          recognizer.onStart = (details) =>
-              input.handleScaleStart(details, pointerInput);
-          recognizer.onUpdate = (details) =>
-              input.handleScaleUpdate(details, pointerInput);
-          recognizer.onEnd = (details) =>
-              input.handleScaleEnd(details, pointerInput);
-        }),
+        ScaleGestureRecognizer: bind(
+          ScaleGestureRecognizer.new,
+          (recognizer) {
+            recognizer.dragStartBehavior = .start;
+            recognizer.onStart = (details) =>
+                input.handleScaleStart(details, pointerInput);
+            recognizer.onUpdate = (details) =>
+                input.handleScaleUpdate(details, pointerInput);
+            recognizer.onEnd = (details) =>
+                input.handleScaleEnd(details, pointerInput);
+          },
+          overrideSettings: responsiveScaleSettings,
+        ),
       },
     );
 
@@ -148,24 +155,36 @@ class _LoadedViewport extends StatelessWidget {
       },
       onPointerDown: (event) {
         if (!handlePointer(event)) return;
-        for (final recognizer in recognizers) {
-          recognizer.addPointer(event);
+        // Skip gesture arena competition for normal stylus ink strokes so
+        // Tap/LongPress/Scale recognizers never delay pen stroke delivery.
+        final handler = getHandler();
+        final penMappedToActive =
+            context.read<SettingsCubit>().state.inputConfiguration.pen ==
+            const InputMapping(InputMapping.activeToolValue);
+        final skipRecognizers =
+            event.kind == .stylus &&
+            ((event.buttons & _kStylusSideButtonMask) != 0 ||
+                handler is PenHandler ||
+                handler is EraserHandler ||
+                (handler is GeneralHandHandler && penMappedToActive));
+        if (!skipRecognizers) {
+          for (final recognizer in recognizers) {
+            recognizer.addPointer(event);
+          }
         }
       },
       onPointerMove: handlePointer,
       onPointerUp: handlePointer,
       onPointerCancel: handlePointer,
-      onPointerHover: (event) {
-        cubit.inputCubit.updateLastPosition(event.localPosition);
-        getHandler().onPointerHover(event, getEventContext());
-      },
+      onPointerHover: (event) => input.handlePointerHover(event, pointerInput),
       child: Stack(
         fit: .expand,
         children: [
           _ViewportCanvas(
             key: canvasKey,
-            rendererState: rendererState,
+            viewportSize: viewportSize,
             documentState: state,
+            bake: bake,
             delayBake: delayBake,
           ),
           gestures,
@@ -178,74 +197,52 @@ class _LoadedViewport extends StatelessWidget {
   Widget build(BuildContext context) {
     final cubit = context.read<EditorController>();
     Handler getHandler() => _getViewportHandler(state, cubit);
+    // Hoist the input surface and canvas outside BlocBuilder<ToolCubit> so
+    // transient touch-pan tool switches do not rebuild RawGestureDetector or
+    // _ViewportCanvas on every finger down/up.
+    final inputSurface = Builder(
+      builder: (context) => _buildInputSurface(context, cubit, getHandler),
+    );
 
-    return BlocBuilder<RendererCubit, RendererRuntimeState>(
+    return BlocBuilder<ToolCubit, ToolRuntimeState>(
       buildWhen: (previous, current) =>
-          previous.cameraViewport != current.cameraViewport ||
-          previous.rendererStates != current.rendererStates ||
-          previous.temporaryRendererStates != current.temporaryRendererStates,
-      builder: (context, rendererState) =>
-          BlocBuilder<ToolCubit, ToolRuntimeState>(
-            buildWhen: (previous, current) =>
-                previous.handler != current.handler ||
-                previous.temporaryHandler != current.temporaryHandler ||
-                previous.cursor != current.cursor ||
-                previous.temporaryCursor != current.temporaryCursor,
-            builder: (context, toolState) {
-              // Rotated caches cover a larger axis-aligned rectangle than
-              // the screen. Compare the measured viewport, not the cache.
-              final realSize =
-                  rendererState.cameraViewport.viewportSize ??
-                  rendererState.cameraViewport.toRealSize();
-              final viewportMatches =
-                  (realSize.width - viewportSize.width).abs() < 2 &&
-                  (realSize.height - viewportSize.height).abs() < 2;
-              if (state is DocumentLoadSuccess && !viewportMatches) {
-                bake();
-              }
-
-              final actions = getHandler().getActions(context);
-              if (kIsWeb) actions.remove(PasteTextIntent);
-              return Actions(
-                actions: actions,
-                child: DefaultTextEditingShortcuts(
-                  child: Focus(
-                    child: MouseRegion(
-                      cursor: toolState.currentCursor,
-                      onExit: (event) => getHandler().onPointerExit(
-                        event,
-                        input.createEventContext(context, viewportSize),
-                      ),
-                      child: SystemDropTarget(
-                        showFeedback: true,
-                        paste: (
-                          types: ImportService.clipboardTypes,
-                          enabled: () => !cubit.isEditingText,
-                          localPosition: () =>
-                              cubit.inputCubit.state.lastPosition,
-                        ),
-                        onDrop: (details) =>
-                            _importDroppedContent(context, details),
-                        onError: (error, stack) =>
-                            _reportDropError(context, error, stack),
-                        enabled:
-                            state is DocumentLoadSuccess &&
-                            cubit.saveCubit.state.embedding?.editable != false,
-                        child: Builder(
-                          builder: (context) => _buildInputSurface(
-                            context,
-                            cubit,
-                            rendererState,
-                            getHandler,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+          previous.handler != current.handler ||
+          previous.temporaryHandler != current.temporaryHandler ||
+          previous.cursor != current.cursor ||
+          previous.temporaryCursor != current.temporaryCursor,
+      builder: (context, toolState) {
+        final actions = getHandler().getActions(context);
+        if (kIsWeb) actions.remove(PasteTextIntent);
+        return Actions(
+          actions: actions,
+          child: DefaultTextEditingShortcuts(
+            child: Focus(
+              child: MouseRegion(
+                cursor: toolState.currentCursor,
+                onExit: (event) => getHandler().onPointerExit(
+                  event,
+                  input.createEventContext(context, viewportSize),
                 ),
-              );
-            },
+                child: SystemDropTarget(
+                  showFeedback: true,
+                  paste: (
+                    types: ImportService.clipboardTypes,
+                    enabled: () => !cubit.isEditingText,
+                    localPosition: () => cubit.inputCubit.state.lastPosition,
+                  ),
+                  onDrop: (details) => _importDroppedContent(context, details),
+                  onError: (error, stack) =>
+                      _reportDropError(context, error, stack),
+                  enabled:
+                      state is DocumentLoadSuccess &&
+                      cubit.saveCubit.state.embedding?.editable != false,
+                  child: inputSurface,
+                ),
+              ),
+            ),
           ),
+        );
+      },
     );
   }
 }

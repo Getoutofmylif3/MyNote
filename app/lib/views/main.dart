@@ -11,6 +11,7 @@ import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/transform.dart';
 import 'package:butterfly/embed/embedding.dart';
 import 'package:butterfly/embed/view_state.dart';
+import 'package:butterfly/helpers/notebook.dart';
 import 'package:butterfly/models/defaults.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:butterfly/renderers/renderer.dart';
@@ -19,7 +20,8 @@ import 'package:butterfly/services/display_calibration.dart';
 import 'package:butterfly/services/export.dart';
 import 'package:butterfly/services/font.dart';
 import 'package:butterfly/services/import.dart';
-import 'package:butterfly/services/network.dart';
+import 'package:butterfly/services/tool_preferences.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/views/app_bar.dart';
 import 'package:butterfly/views/navigator/view.dart';
 import 'package:butterfly/views/toolbar/view.dart';
@@ -63,7 +65,6 @@ class ProjectPage extends StatefulWidget {
   final String type;
   final Object? data;
   final String? uri;
-  final CollaborationSettings? collaborationSettings;
 
   const ProjectPage({
     super.key,
@@ -73,7 +74,6 @@ class ProjectPage extends StatefulWidget {
     this.type = '',
     this.data,
     this.uri,
-    this.collaborationSettings,
     this.absolute = false,
     this.isNewDocument = false,
   });
@@ -238,19 +238,13 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
         settingsCubit.changeLocaleTemporarily(language);
       }
     }
-    final networkingService = NetworkingService(
-      settingsCubit: settingsCubit,
-      initialSettings: widget.collaborationSettings,
-    );
     final pendingRenderers = <Renderer>[];
     final pendingBackgrounds = <Renderer>[];
     AssetService? pendingAssetService;
     TransformCubit? pendingTransformCubit;
     var runtimeCommitted = false;
 
-    Future<void> disposePendingRuntime({
-      bool closeNetworkingService = true,
-    }) async {
+    Future<void> disposePendingRuntime() async {
       if (runtimeCommitted) {
         return;
       }
@@ -272,9 +266,6 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
         renderer.dispose();
       }
       pendingBackgrounds.clear();
-      if (closeNetworkingService && !networkingService.isClosed) {
-        await networkingService.close();
-      }
     }
 
     Future<void> cancelLoad() async {
@@ -317,34 +308,24 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
           : widget.data as EmbedDocumentData;
       var data = embedData?.data ?? widget.data;
       Uint8List? loadedDocumentBytes;
-      final uri = Uri.tryParse(widget.uri ?? '');
       var type = widget.type.isEmpty ? (fileType ?? widget.type) : widget.type;
-      if (widget.uri != null && uri != null) {
-        final connectionTechnology = ConnectionTechnology.values.byNameOrNull(
-          type,
-        );
-        data = await networkingService.createClient(uri, connectionTechnology);
-        type = '';
-      }
       final name = absolute ? location!.fileNameWithoutExtension : '';
       NoteData? defaultDocument;
       final defaultTemplate = settingsCubit.state.defaultTemplate;
       if (embedding == null) {
-        final template = await fileSystem.buildTemplateSystem().getDefaultFile(
-          defaultTemplate,
-        );
-        if (template != null && mounted) {
-          defaultDocument = template.createDocument(
-            name: name,
-            createdAt: DateTime.now(),
-          );
-        }
+        try {
+          final template = await fileSystem
+              .buildTemplateSystem()
+              .getDefaultFile(defaultTemplate);
+          if (template != null && mounted) {
+            defaultDocument = template.createDocument(
+              name: name,
+              createdAt: DateTime.now(),
+            );
+          }
+        } catch (_) {}
       }
       defaultDocument ??= DocumentDefaults.createDocument(name: name);
-      defaultDocument = addConnectionPasswordToNoteData(
-        remote,
-        defaultDocument,
-      );
       bool failedToLoad = false;
       if (data != null) {
         final encrypted = isEncryptedNote(data);
@@ -441,7 +422,6 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
           settingsCubit,
           transformCubit,
           CameraViewport.unbaked(),
-          networkingService: networkingService,
         );
         final bloc = DocumentBloc.error(
           fileSystem,
@@ -474,17 +454,25 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
         if (embedding != null) {
           document = defaultDocument;
         } else {
-          final template =
-              await fileSystem
-                  .buildTemplateSystem(remote)
-                  .getDefaultFile(defaultTemplate) ??
-              await DocumentDefaults.createTemplate();
+          NoteData? template;
+          try {
+            template = await fileSystem
+                .buildTemplateSystem(remote)
+                .getDefaultFile(defaultTemplate);
+          } catch (_) {}
+          template ??= await DocumentDefaults.createTemplate();
           document = template.createDocument(
             name: name,
             createdAt: DateTime.now(),
           );
           initialDirectory ??= template.getMetadata()?.directory;
         }
+      }
+      await GlobalToolPreferencesService.instance.ensureInitialized();
+      if (embedding == null) {
+        document = GlobalToolPreferencesService.instance.applyToDocument(
+          document,
+        );
       }
       await context.read<FontService>().loadFonts(document);
       if (!isCurrentLoad()) {
@@ -607,7 +595,6 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
           visibleUnbakedElements: renderers,
         ),
         embedding: embedding,
-        networkingService: networkingService,
         editorSessionCubit: editorSessionCubit,
         initialDirectory: initialDirectory,
         absolute: absolute && !(location.fileType?.isNote() ?? false),
@@ -633,7 +620,6 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
       if (!absolute && isImportedDocument) {
         editorController.saveCubit.setSaveState(saved: SaveState.unsaved);
       }
-      networkingService.setup(bloc);
       setState(() {
         _runtime = _ProjectDocumentRuntime(
           bloc: bloc,
@@ -659,13 +645,12 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
         await disposePendingRuntime();
         return;
       }
-      await disposePendingRuntime(closeNetworkingService: false);
+      await disposePendingRuntime();
       final transformCubit = TransformCubit(pixelRatio);
       final editorController = EditorController(
         settingsCubit,
         transformCubit,
         CameraViewport.unbaked(),
-        networkingService: networkingService,
       );
       final bloc = DocumentBloc.error(
         fileSystem,
@@ -797,6 +782,7 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
                                             LeapBreakpoints.expanded;
                                     final body = _MainBody(
                                       viewportKey: _viewportKey,
+                                      searchController: _searchController,
                                     );
 
                                     return ListenableBuilder(
@@ -824,8 +810,7 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
                                             extendBodyBehindAppBar:
                                                 floatingEditor,
                                             appBar:
-                                                state is DocumentPresentationState ||
-                                                    fullScreen ||
+                                                fullScreen ||
                                                     saveState.fullScreen ||
                                                     hideUi != .visible
                                                 ? null
@@ -927,10 +912,8 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
       UndoIntent: UndoAction(context),
       RedoIntent: RedoAction(context),
       if (widget.embedding == null) NewIntent: NewAction(context),
-      SvgExportIntent: SvgExportAction(context),
       ImageExportIntent: ImageExportAction(context),
       PdfExportIntent: PdfExportAction(context),
-      ExportIntent: ExportAction(context),
       SettingsIntent: SettingsAction(context),
       ColorPaletteIntent: ColorPaletteAction(context),
       BackgroundIntent: BackgroundAction(context),
@@ -938,14 +921,10 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
       SaveIntent: SaveAction(context),
       ChangeToolIntent: ChangeToolAction(context),
       PacksIntent: PacksAction(context),
-      ExitIntent: ExitAction(context),
       FullScreenIntent: FullScreenAction(context),
       HideUIIntent: HideUIAction(context),
-      NextIntent: NextAction(context),
-      PreviousIntent: PreviousAction(context),
       NextPageIntent: NextPageAction(context),
       PreviousPageIntent: PreviousPageAction(context),
-      TogglePresentationIntent: TogglePresentationAction(context),
       PasteIntent: PasteAction(context),
       SelectAllIntent: SelectAllAction(context),
       ZoomIntent: ZoomAction(context),
@@ -972,11 +951,9 @@ class _ProjectPageState extends State<ProjectPage> with WidgetsBindingObserver {
     if (widget.embedding != null) {
       shortcuts = Map.from(shortcuts)
         ..removeWhere((key, intent) {
-          return intent is ExportIntent ||
-              intent is NewIntent ||
+          return intent is NewIntent ||
               intent is ImageExportIntent ||
               intent is PdfExportIntent ||
-              intent is SvgExportIntent ||
               intent is SettingsIntent ||
               intent is ChangePathIntent ||
               intent is SaveIntent ||
@@ -1019,9 +996,13 @@ class _EditorShortcutActivator extends ShortcutActivator {
 }
 
 class _MainBody extends StatelessWidget {
-  const _MainBody({required this.viewportKey});
+  const _MainBody({
+    required this.viewportKey,
+    required this.searchController,
+  });
 
   final GlobalKey<MainViewViewportState> viewportKey;
+  final SearchController searchController;
 
   @override
   Widget build(BuildContext context) {
@@ -1068,6 +1049,8 @@ class _MainBody extends StatelessWidget {
                                         current.zoomPanelControls ||
                                     previous.propertyPosition !=
                                         current.propertyPosition ||
+                                    previous.notebookMode !=
+                                        current.notebookMode ||
                                     previous.hasFlag('floatingEditor') !=
                                         current.hasFlag('floatingEditor'),
                                 builder: (context, settings) {
@@ -1109,10 +1092,13 @@ class _MainBody extends StatelessWidget {
         ? 0
         : windowViews.first.viewInsets.bottom /
               windowViews.first.devicePixelRatio;
-    final bool isMobile = constraints.maxWidth < LeapBreakpoints.compact;
+    final bool isMobile = constraints.maxWidth < MyNoteDesign.compactBreakpoint;
     final bool isLarge =
-        constraints.maxWidth >= LeapBreakpoints.expanded &&
+        constraints.maxWidth >= MyNoteDesign.compactBreakpoint &&
         (constraints.maxHeight + bottomInset) >= 400;
+    final bool isOverlayNavigator =
+        constraints.maxWidth >= MyNoteDesign.compactBreakpoint &&
+        constraints.maxWidth < MyNoteDesign.expandedBreakpoint;
 
     final floatingEditor =
         settings.hasFlag('floatingEditor') &&
@@ -1122,21 +1108,23 @@ class _MainBody extends StatelessWidget {
       centered: true,
       direction: settings.toolbarPosition.axis,
       edgeAttached: floatingEditor,
+      searchController: searchController,
+      viewportKey: viewportKey,
     );
-    final spacedToolbar = floatingEditor
-        ? Padding(padding: const EdgeInsets.all(8), child: toolbar)
-        : toolbar;
-    final navigatorRailEnabled =
-        settings.navigationRail || saveState.embedding != null;
+    final spacedToolbar = toolbar;
     final fullScreen = windowState.fullScreen || saveState.fullScreen;
     final navigatorEnabled = context.select<EditorViewCubit, bool>(
       (cubit) => cubit.state.navigatorEnabled,
     );
     final showNavigator =
         isLarge &&
-        ((navigatorRailEnabled && !fullScreen) ||
-            (navigatorEnabled && (fullScreen || !navigatorRailEnabled))) &&
+        navigatorEnabled &&
         state is DocumentLoadSuccess &&
+        inputState.hideUi == .visible;
+
+    final isTopToolbar =
+        (settings.toolbarPosition == .top ||
+            settings.toolbarPosition == .inline) &&
         inputState.hideUi == .visible;
 
     return Stack(
@@ -1147,28 +1135,55 @@ class _MainBody extends StatelessWidget {
         ),
         _buildSelectionListener(context, toolState),
         SafeArea(
-          child: Row(
-            textDirection: .ltr,
+          top: false,
+          child: Column(
             children: [
-              if (showNavigator && settings.navigatorPosition == .left)
-                NavigatorView(floating: floatingEditor),
-              if (settings.toolbarPosition == .left &&
-                  !isMobile &&
-                  inputState.hideUi == .visible)
-                spacedToolbar,
-              _buildCenterColumn(
-                context,
-                settings,
-                fullScreen,
-                inputState,
-                isMobile,
-                spacedToolbar,
+              if (isTopToolbar) spacedToolbar,
+              Expanded(
+                child: Stack(
+                  children: [
+                    Row(
+                      textDirection: .ltr,
+                      children: [
+                        if (showNavigator &&
+                            !isOverlayNavigator &&
+                            settings.navigatorPosition == .left)
+                          NavigatorView(floating: floatingEditor),
+                        if (settings.toolbarPosition == .left &&
+                            !isMobile &&
+                            inputState.hideUi == .visible)
+                          spacedToolbar,
+                        _buildCenterColumn(
+                          context,
+                          settings,
+                          fullScreen,
+                          inputState,
+                          isMobile,
+                          spacedToolbar,
+                        ),
+                        if (settings.toolbarPosition == .right &&
+                            !isMobile &&
+                            inputState.hideUi == .visible)
+                          spacedToolbar,
+                        if (showNavigator &&
+                            !isOverlayNavigator &&
+                            settings.navigatorPosition == .right)
+                          NavigatorView(floating: floatingEditor),
+                      ],
+                    ),
+                    if (showNavigator && isOverlayNavigator)
+                      Align(
+                        alignment: settings.navigatorPosition == .left
+                            ? Alignment.centerLeft
+                            : Alignment.centerRight,
+                        child: NavigatorView(floating: true),
+                      ),
+                  ],
+                ),
               ),
-              if (settings.toolbarPosition == .right &&
+              if (settings.toolbarPosition == .bottom &&
                   inputState.hideUi == .visible)
                 spacedToolbar,
-              if (showNavigator && settings.navigatorPosition == .right)
-                NavigatorView(floating: floatingEditor),
             ],
           ),
         ),
@@ -1199,48 +1214,59 @@ class _MainBody extends StatelessWidget {
     bool isMobile,
     Widget toolbar,
   ) {
-    final pos = settings.toolbarPosition;
     final optPos = settings.optionsPanelPosition;
     final edgeAttached =
         settings.hasFlag('floatingEditor') &&
         MediaQuery.sizeOf(context).width >= LeapBreakpoints.expanded;
-    final showToolbar =
-        (((fullScreen || settings.toolbarRows > 1) && pos == .inline ||
-                pos == .top) &&
-            !isMobile) &&
-        inputState.hideUi == .visible;
-    final shareToolbarAndZoomEdge =
-        !isMobile &&
-        inputState.hideUi == .visible &&
-        _toolbarAndZoomShareVerticalEdge(settings);
-    final combineTopToolbarAndZoom = showToolbar && shareToolbarAndZoomEdge;
-    final combineBottomToolbarAndZoom =
-        pos == .bottom && shareToolbarAndZoomEdge;
 
     return Expanded(
       child: Column(
         crossAxisAlignment: .center,
         children: [
-          if (showToolbar)
-            combineTopToolbarAndZoom
-                ? _buildCombinedToolbarAndZoom(
-                    settings,
-                    toolbar,
-                    edgeAttached: edgeAttached,
-                  )
-                : toolbar,
           if (optPos == .top && inputState.hideUi == .visible)
-            ToolbarView(edgeAttached: edgeAttached),
+            Padding(
+              padding: const EdgeInsets.only(
+                top: MyNoteDesign.floatingPillTopGap,
+                left: 12,
+                right: 12,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _FloatingUndoRedoPill(),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ToolbarView(edgeAttached: edgeAttached),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: Stack(
               children: [
+                if (optPos != .top && inputState.hideUi == .visible)
+                  const Positioned(
+                    top: MyNoteDesign.floatingPillTopGap,
+                    left: 12,
+                    child: _FloatingUndoRedoPill(),
+                  ),
                 _buildZoomAndTools(
                   context,
                   settings,
                   isMobile,
                   inputState,
-                  hideZoomTools:
-                      combineTopToolbarAndZoom || combineBottomToolbarAndZoom,
+                ),
+                _NotebookPageOverlay(
+                  notebookMode: settings.notebookMode,
+                  showControls: inputState.hideUi == .visible,
+                ),
+                const Positioned(
+                  left: 16,
+                  bottom: 16,
+                  child: PenOnlyToggle(),
                 ),
                 Align(
                   alignment: switch (settings.propertyPosition) {
@@ -1258,54 +1284,15 @@ class _MainBody extends StatelessWidget {
             ),
           ),
           if (optPos == .bottom && inputState.hideUi == .visible)
-            ToolbarView(edgeAttached: edgeAttached),
-          if ((isMobile || pos == .bottom) && inputState.hideUi == .visible)
-            combineBottomToolbarAndZoom
-                ? _buildCombinedToolbarAndZoom(
-                    settings,
-                    toolbar,
-                    edgeAttached: edgeAttached,
-                  )
-                : toolbar,
+            Padding(
+              padding: const EdgeInsets.only(
+                bottom: MyNoteDesign.floatingPillTopGap,
+                left: 12,
+                right: 12,
+              ),
+              child: ToolbarView(edgeAttached: edgeAttached),
+            ),
         ],
-      ),
-    );
-  }
-
-  bool _toolbarAndZoomShareVerticalEdge(ButterflySettings settings) =>
-      switch (settings.toolbarPosition) {
-        .top =>
-          settings.zoomPosition == .topLeft ||
-              settings.zoomPosition == .topRight,
-        .bottom =>
-          settings.zoomPosition == .bottomLeft ||
-              settings.zoomPosition == .bottomRight,
-        _ => false,
-      };
-
-  Widget _buildCombinedToolbarAndZoom(
-    ButterflySettings settings,
-    Widget toolbar, {
-    bool edgeAttached = false,
-  }) {
-    final isLeft =
-        settings.zoomPosition == .topLeft ||
-        settings.zoomPosition == .bottomLeft;
-    final zoomTools = SizedBox(
-      width: settings.zoomPanelControls.panelWidth(),
-      child: _buildZoomToolsRow(settings, false, edgeAttached: edgeAttached),
-    );
-    final children = <Widget>[
-      zoomTools,
-      Expanded(child: Align(child: toolbar)),
-    ];
-    return Padding(
-      padding: edgeAttached
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        spacing: 8,
-        children: isLeft ? children : children.reversed.toList(),
       ),
     );
   }
@@ -1314,9 +1301,8 @@ class _MainBody extends StatelessWidget {
     BuildContext context,
     ButterflySettings settings,
     bool isMobile,
-    EditorInputState inputState, {
-    bool hideZoomTools = false,
-  }) {
+    EditorInputState inputState,
+  ) {
     final edgeAttached =
         settings.hasFlag('floatingEditor') &&
         MediaQuery.sizeOf(context).width >= LeapBreakpoints.expanded;
@@ -1338,12 +1324,9 @@ class _MainBody extends StatelessWidget {
               .topLeft || .bottomLeft => CrossAxisAlignment.start,
             },
             children: [
-              if (!hideZoomTools)
-                _buildZoomToolsRow(
-                  settings,
-                  isMobile,
-                  edgeAttached: edgeAttached,
-                ),
+              if (settings.cameraControlsVisibility !=
+                  CameraControlsVisibility.hidden)
+                ZoomView(isMobile: isMobile, edgeAttached: edgeAttached),
               if (inputState.hideUi == .touch)
                 FloatingActionButton.small(
                   tooltip: AppLocalizations.of(context).exit,
@@ -1358,26 +1341,251 @@ class _MainBody extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _buildZoomToolsRow(
-    ButterflySettings settings,
-    bool isMobile, {
-    bool edgeAttached = false,
-  }) {
-    final isLeft =
-        settings.zoomPosition == .topLeft ||
-        settings.zoomPosition == .bottomLeft;
-    final children = [
-      const PenOnlyToggle(),
-      if (settings.cameraControlsVisibility != CameraControlsVisibility.hidden)
-        Flexible(
-          child: ZoomView(isMobile: isMobile, edgeAttached: edgeAttached),
-        ),
-    ];
-    return Row(
-      mainAxisAlignment: isLeft ? MainAxisAlignment.start : .end,
-      spacing: 8,
-      children: isLeft ? children.reversed.toList() : children,
+/// Keeps [EditorViewCubit.activeNotebookArea] in sync with the active page,
+/// auto-fits the camera when opening/switching pages in Notebook Mode, and
+/// displays subtle Previous / Next Page edge controls when multiple pages exist.
+class _NotebookPageOverlay extends StatefulWidget {
+  final bool notebookMode;
+  final bool showControls;
+
+  const _NotebookPageOverlay({
+    required this.notebookMode,
+    required this.showControls,
+  });
+
+  @override
+  State<_NotebookPageOverlay> createState() => _NotebookPageOverlayState();
+}
+
+class _NotebookPageOverlayState extends State<_NotebookPageOverlay> {
+  String? _lastFittedPageKey;
+
+  void _syncAndMaybeFit(DocumentLoadSuccess state) {
+    final controller = context.read<EditorController>();
+    final area = findNotebookPageArea(state.page);
+    controller.viewCubit.setNotebookArea(area);
+
+    if (!widget.notebookMode || area == null) {
+      _lastFittedPageKey = null;
+      return;
+    }
+
+    final pageKey = '${state.pageName}:${area.width}x${area.height}';
+    if (_lastFittedPageKey == pageKey) return;
+    _lastFittedPageKey = pageKey;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final currentBlocState = context.read<DocumentBloc>().state;
+      if (currentBlocState is! DocumentLoadSuccess) return;
+      final currentArea = findNotebookPageArea(currentBlocState.page);
+      if (currentArea == null) return;
+      controller.transformCubit.fitToNotebookArea(
+        area: currentArea,
+        runtime: controller,
+      );
+      controller.rendererCubit.bake(controller, currentBlocState);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<DocumentBloc, DocumentState>(
+      buildWhen: (previous, current) =>
+          previous.runtimeType != current.runtimeType ||
+          previous.pageName != current.pageName ||
+          previous.page?.areas != current.page?.areas ||
+          (previous is DocumentLoadSuccess &&
+              current is DocumentLoadSuccess &&
+              previous.data.getPages().length !=
+                  current.data.getPages().length),
+      builder: (context, state) {
+        if (state is! DocumentLoadSuccess) return const SizedBox.shrink();
+        _syncAndMaybeFit(state);
+
+        if (!widget.notebookMode || !widget.showControls) {
+          return const SizedBox.shrink();
+        }
+
+        final pages = state.data.getPagesWithNames();
+        final currentIndex = pages.indexWhere((p) => p.$2 == state.pageName);
+        if (pages.length <= 1 || currentIndex < 0) {
+          return const SizedBox.shrink();
+        }
+
+        final hasPrev = currentIndex > 0;
+        final hasNext = currentIndex < pages.length - 1;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final pillBg =
+            (isDark ? MyNoteDesign.surfaceDark : MyNoteDesign.surfaceLight)
+                .withValues(alpha: 0.92);
+        final iconColor = isDark
+            ? MyNoteDesign.onBlue
+            : MyNoteDesign.textPrimary;
+
+        Widget navButton({
+          required bool enabled,
+          required String tooltip,
+          required PhosphorIconData icon,
+          required VoidCallback onPressed,
+        }) => Material(
+          color: pillBg,
+          shape: const CircleBorder(),
+          elevation: 2,
+          clipBehavior: Clip.antiAlias,
+          child: IconButton(
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            tooltip: tooltip,
+            icon: PhosphorIcon(icon, size: 20, color: iconColor),
+            onPressed: enabled ? onPressed : null,
+          ),
+        );
+
+        return Stack(
+          children: [
+            if (hasPrev)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: navButton(
+                    enabled: true,
+                    tooltip: 'Trang trước',
+                    icon: PhosphorIconsLight.caretLeft,
+                    onPressed: () => context.read<DocumentBloc>().add(
+                      PageChanged(pages[currentIndex - 1].$2),
+                    ),
+                  ),
+                ),
+              ),
+            if (hasNext)
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: navButton(
+                    enabled: true,
+                    tooltip: 'Trang sau',
+                    icon: PhosphorIconsLight.caretRight,
+                    onPressed: () => context.read<DocumentBloc>().add(
+                      PageChanged(pages[currentIndex + 1].$2),
+                    ),
+                  ),
+                ),
+              ),
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: IgnorePointer(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: pillBg,
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(MyNoteDesign.pillRadius),
+                      ),
+                      boxShadow: MyNoteDesign.floatingPillShadow,
+                    ),
+                    child: Text(
+                      '${currentIndex + 1} / ${pages.length}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: iconColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Standalone floating Undo/Redo pill (52dp, 999dp radius, 40% opacity when disabled — Mục 4.3).
+class _FloatingUndoRedoPill extends StatelessWidget {
+  const _FloatingUndoRedoPill();
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: BlocBuilder<DocumentBloc, DocumentState>(
+        buildWhen: (previous, current) =>
+            previous.runtimeType != current.runtimeType ||
+            previous.page != current.page ||
+            previous.data != current.data,
+        builder: (context, state) {
+        if (state is! DocumentLoadSuccess) return const SizedBox.shrink();
+        final bloc = context.read<DocumentBloc>();
+        final canUndo = bloc.canUndo;
+        final canRedo = bloc.canRedo;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final bgColor = isDark
+            ? MyNoteDesign.surfaceDark
+            : MyNoteDesign.surfaceLight;
+        final iconColor = isDark
+            ? MyNoteDesign.onBlue
+            : MyNoteDesign.textPrimary;
+
+        Widget pillBtn({
+          required String tooltip,
+          required PhosphorIconData icon,
+          required bool enabled,
+          required VoidCallback onPressed,
+        }) => Opacity(
+          opacity: enabled ? 1.0 : 0.4,
+          child: IconButton(
+            constraints: const BoxConstraints(
+              minWidth: MyNoteDesign.minTouchTarget,
+              minHeight: MyNoteDesign.minTouchTarget,
+            ),
+            tooltip: tooltip,
+            icon: PhosphorIcon(icon, size: 22, color: iconColor),
+            onPressed: enabled ? onPressed : null,
+          ),
+        );
+
+        return Container(
+          height: MyNoteDesign.floatingPillHeight,
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: const BorderRadius.all(
+              Radius.circular(MyNoteDesign.pillRadius),
+            ),
+            boxShadow: MyNoteDesign.floatingPillShadow,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              pillBtn(
+                tooltip: AppLocalizations.of(context).undo,
+                icon: PhosphorIconsLight.arrowUUpLeft,
+                enabled: canUndo,
+                onPressed: () =>
+                    Actions.maybeInvoke<UndoIntent>(context, UndoIntent()),
+              ),
+              pillBtn(
+                tooltip: AppLocalizations.of(context).redo,
+                icon: PhosphorIconsLight.arrowUUpRight,
+                enabled: canRedo,
+                onPressed: () =>
+                    Actions.maybeInvoke<RedoIntent>(context, RedoIntent()),
+              ),
+            ],
+          ),
+        );
+      },
+      ),
     );
   }
 }

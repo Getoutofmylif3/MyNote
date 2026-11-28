@@ -19,28 +19,6 @@ final _dataSettingsPage = SettingsLeapPage<ButterflySettings>(
   sections: {
     'storage': SettingsLeapSection(
       settings: [
-        SettingsLeapEnumSetting(
-          displayName: (context) => AppLocalizations.of(context).syncMode,
-          icon: PhosphorIconsLight.cloudArrowDown,
-          enabled: (context, state) => !kIsWeb,
-          values: SyncMode.values,
-          read: (state) => state.syncMode,
-          write: (context, value) =>
-              context.read<SettingsCubit>().changeSyncMode(value),
-          valueLabel: (context, value) => value.getLocalizedName(context),
-          valueDescription: (context, value) => switch (value) {
-            .always => AppLocalizations.of(context).syncModeAlwaysDescription,
-            .noMobile => AppLocalizations.of(
-              context,
-            ).syncModeNoMobileDescription,
-            .manual => AppLocalizations.of(context).syncModeManualDescription,
-          },
-        ),
-        SettingsLeapCustomSetting(
-          displayName: (context) => AppLocalizations.of(context).backup,
-          enabled: (context, state) => !kIsWeb,
-          builder: buildBackupSetting,
-        ),
         SettingsLeapCustomSetting(
           displayName: (context) => AppLocalizations.of(context).dataDirectory,
           enabled: (context, state) => !kIsWeb,

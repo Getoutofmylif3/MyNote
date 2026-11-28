@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:archive/archive.dart';
 import 'package:butterfly/helpers/color.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/visualizer/preset.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:butterfly_api/butterfly_api.dart';
@@ -36,6 +37,63 @@ class DocumentDefaults {
     }
   }
 
+  static Future<Uint8List> createNotebookCoverThumbnail(
+    Color coverColor, {
+    String title = '',
+  }) async {
+    final size = Size(kThumbnailWidth.toDouble(), kThumbnailHeight.toDouble());
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, Offset.zero & size);
+    canvas.drawRect(Offset.zero & size, Paint()..color = coverColor);
+    // Subtle dark spine strip on the left
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width * 0.08, size.height),
+      Paint()..color = Colors.black.withValues(alpha: 0.2),
+    );
+    // Crisp minimalist label lines matching GoodNotes covers
+    final linePaint = Paint()..color = Colors.white.withValues(alpha: 0.42);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(
+          size.width * 0.18,
+          size.height * 0.28,
+          size.width * 0.64,
+          size.height * 0.16,
+        ),
+        const Radius.circular(8),
+      ),
+      Paint()..color = Colors.white.withValues(alpha: 0.14),
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        size.width * 0.26,
+        size.height * 0.34,
+        size.width * 0.48,
+        4,
+      ),
+      linePaint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(
+        size.width * 0.32,
+        size.height * 0.38,
+        size.width * 0.36,
+        3,
+      ),
+      linePaint,
+    );
+    final picture = recorder.endRecording();
+    ui.Image? image;
+    try {
+      image = await picture.toImage(size.width.toInt(), size.height.toInt());
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+      return bytes!.buffer.asUint8List();
+    } finally {
+      image?.dispose();
+      picture.dispose();
+    }
+  }
+
   static List<Tool> createTools([SRGBColor? background]) =>
       [
             SelectTool(mode: SelectMode.lasso, id: createUniqueId()),
@@ -56,16 +114,9 @@ class DocumentDefaults {
     for (final mode in SelectMode.values)
       'select-${mode.name}': Tool.select(mode: mode),
     'pen': Tool.pen(),
-    'laser': Tool.laser(),
     'label': Tool.label(),
     for (final mode in EraserMode.values)
       'eraser-${mode.name}': Tool.eraser(mode: mode),
-    'area': Tool.area(),
-    'presentation': Tool.presentation(),
-    'polygon': Tool.polygon(),
-    for (final axis in Axis2D.values)
-      'spacer-${axis.name}': Tool.spacer(axis: axis),
-    'stamp': Tool.stamp(),
     'shape-circle': Tool.shape(
       property: ShapeProperty(shape: PathShape.circle()),
     ),
@@ -76,16 +127,11 @@ class DocumentDefaults {
     'shape-triangle': Tool.shape(
       property: ShapeProperty(shape: PathShape.triangle()),
     ),
-    'texture-pattern': TextureTool(texture: SurfaceTexture.pattern()),
     'undo': Tool.undo(),
     'redo': Tool.redo(),
     'full-screen': Tool.fullScreen(),
     'collection': Tool.collection(),
-    'eye-dropper': Tool.eyeDropper(),
     'ruler': Tool.ruler(),
-    'grid': Tool.grid(),
-    for (final type in BarcodeType.values)
-      'barcode-${type.name}': Tool.barcode(barcodeType: type),
     'table': Tool.table(),
   };
 
@@ -166,7 +212,11 @@ class DocumentDefaults {
 
     return Future.wait([
       ...PatternTemplate.values
-          .where((e) => background == null || e.background == background)
+          .where(
+            (e) =>
+                e.background == PatternBackground.light &&
+                (background == null || e.background == background),
+          )
           .map((e) async {
             final bg = Background.texture(texture: e.create());
             return createTemplate(
@@ -182,31 +232,25 @@ class DocumentDefaults {
           AppLocalizations.of(context).redLinedRuled,
         ),
         (
-          PatternTemplate.ruledSimpleDark,
-          'templates/red_lined_ruled_dark.png',
-          AppLocalizations.of(context).redLinedRuledDark,
-        ),
-        (
           PatternTemplate.quadSimple,
           'templates/red_lined_quad.png',
           AppLocalizations.of(context).redLinedQuad,
         ),
-        (
-          PatternTemplate.quadSimpleDark,
-          'templates/red_lined_quad_dark.png',
-          AppLocalizations.of(context).redLinedQuadDark,
-        ),
-      ].where((e) => background == null || e.$1.background == background).map((
-        e,
-      ) async {
-        final lined = Background.texture(texture: createRedLinedPattern());
-        final bg = Background.texture(texture: e.$1.create());
-        return createTemplate(
-          name: e.$3,
-          thumbnail: Uint8List.sublistView(await rootBundle.load(e.$2)),
-          backgrounds: [bg, lined],
-        );
-      }),
+      ]
+          .where(
+            (e) =>
+                e.$1.background == PatternBackground.light &&
+                (background == null || e.$1.background == background),
+          )
+          .map((e) async {
+            final lined = Background.texture(texture: createRedLinedPattern());
+            final bg = Background.texture(texture: e.$1.create());
+            return createTemplate(
+              name: e.$3,
+              thumbnail: Uint8List.sublistView(await rootBundle.load(e.$2)),
+              backgrounds: [bg, lined],
+            );
+          }),
     ]);
   }
 
@@ -273,7 +317,11 @@ class DocumentDefaults {
   static DocumentPage createPage() {
     return DocumentPage(
       backgrounds: [
-        Background.texture(texture: PatternTemplate.plain.create()),
+        Background.texture(
+          texture: PatternTemplate.plain.create().copyWith(
+            boxColor: const SRGBColor(MyNoteDesign.paperBgValue),
+          ),
+        ),
       ],
     );
   }

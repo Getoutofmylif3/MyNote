@@ -45,7 +45,7 @@ class _ExportConfigurationPane extends StatelessWidget {
                         ExportFormat.jpg,
                         ExportFormat.webp,
                       ],
-                      l.vectorAndPdf: [ExportFormat.svg, ExportFormat.pdf],
+                      l.pdf: [ExportFormat.pdf],
                       l.otherImages: [
                         ExportFormat.tiff,
                         ExportFormat.gif,

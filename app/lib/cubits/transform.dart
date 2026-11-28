@@ -177,9 +177,31 @@ class const CameraTransform([
   }
 }
 
+class _TransformRepaint extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
 class TransformCubit(double pixelRatio, [Offset? position])
     extends Cubit<CameraTransform> {
   this : super(CameraTransform(pixelRatio, position ?? .zero));
+
+  final _TransformRepaint _repaint = _TransformRepaint();
+
+  /// Fires synchronously on every camera transform change so [CustomPainter]s
+  /// can repaint directly without rebuilding the surrounding widget tree.
+  Listenable get repaint => _repaint;
+
+  @override
+  void onChange(Change<CameraTransform> change) {
+    super.onChange(change);
+    _repaint.refresh();
+  }
+
+  @override
+  Future<void> close() {
+    _repaint.dispose();
+    return super.close();
+  }
 
   double toCameraScale(double percent, double reference) {
     if (percent <= kMinZoom / reference * 100) return kMinZoom;
@@ -247,6 +269,10 @@ class TransformCubit(double pixelRatio, [Offset? position])
     if (currentArea != null) {
       return currentArea.rect;
     }
+    final cached = rendererCubit.cachedContentRect;
+    if (cached != null) {
+      return cached;
+    }
     final renderers = rendererCubit.renderers;
     if (renderers.isEmpty) {
       return Rect.zero;
@@ -286,16 +312,67 @@ class TransformCubit(double pixelRatio, [Offset? position])
         viewportSize.height >= 400;
   }
 
+  double? calculateNotebookFitScale({
+    required Area area,
+    required EditorRuntimeContext runtime,
+  }) {
+    if (area.width <= 0 || area.height <= 0) return null;
+    final viewport = runtime.rendererCubit.state.cameraViewport;
+    final viewportSize = viewport.viewportSize ?? viewport.toRealSize();
+    final navOffset = _isNavigationRailVisible(runtime, viewportSize)
+        ? kNavigationRailWidth
+        : 0.0;
+    final margin = runtime.settingsCubit.state.notebookCameraMargin.clamp(
+      0.0,
+      48.0,
+    );
+    final availW = viewportSize.width - navOffset - margin * 2;
+    final availH = viewportSize.height - margin * 2;
+    if (availW <= 1 || availH <= 1) return null;
+    return min(availW / area.width, availH / area.height)
+        .clamp(kMinZoom, kMaxZoom)
+        .toDouble();
+  }
+
+  void fitToNotebookArea({
+    required Area area,
+    required EditorRuntimeContext runtime,
+  }) {
+    final fitScale = calculateNotebookFitScale(area: area, runtime: runtime);
+    if (fitScale == null) return;
+    final viewport = runtime.rendererCubit.state.cameraViewport;
+    final viewportSize = viewport.viewportSize ?? viewport.toRealSize();
+    final navOffset = _isNavigationRailVisible(runtime, viewportSize)
+        ? kNavigationRailWidth
+        : 0.0;
+    final centerX = navOffset + (viewportSize.width - navOffset) / 2;
+    final centerY = viewportSize.height / 2;
+    final areaCenter = area.rect.center;
+    final pos = Offset(
+      areaCenter.dx - centerX / fitScale,
+      areaCenter.dy - centerY / fitScale,
+    );
+    teleport(pos, fitScale, 0);
+  }
+
   Rect? calculateViewportBounds({
     required EditorRuntimeContext runtime,
     Area? currentArea,
     CameraTransform? customTransform,
   }) {
     final settings = runtime.settingsCubit.state;
+    final notebookArea = settings.notebookMode && currentArea == null
+        ? runtime.viewCubit.activeNotebookArea
+        : null;
     var multiplier = settings.limitViewportMultiplier;
     final positive = settings.limitViewportPositive;
 
-    if (multiplier == null && !positive && currentArea == null) return null;
+    if (notebookArea == null &&
+        multiplier == null &&
+        !positive &&
+        currentArea == null) {
+      return null;
+    }
 
     final viewport = runtime.rendererCubit.state.cameraViewport;
     final transform = customTransform ?? state;
@@ -315,6 +392,28 @@ class TransformCubit(double pixelRatio, [Offset? position])
     );
     final viewportRect = relativeTransform.localToGlobalRect(screenRect);
     final size = viewportRect.size;
+
+    if (notebookArea != null) {
+      final contentRect = notebookArea.rect;
+      final marginDoc =
+          settings.notebookCameraMargin.clamp(0.0, 48.0) /
+          max(transform.size, kMinZoom);
+      var minX = contentRect.left - marginDoc - viewportRect.left;
+      var minY = contentRect.top - marginDoc - viewportRect.top;
+      var maxX = contentRect.right + marginDoc - viewportRect.right;
+      var maxY = contentRect.bottom + marginDoc - viewportRect.bottom;
+      if (minX > maxX) {
+        final mid = (minX + maxX) / 2;
+        minX = mid;
+        maxX = mid;
+      }
+      if (minY > maxY) {
+        final mid = (minY + maxY) / 2;
+        minY = mid;
+        maxY = mid;
+      }
+      return Rect.fromLTRB(minX, minY, maxX, maxY);
+    }
 
     final contentRect = getContentRect(runtime.rendererCubit, currentArea);
 
@@ -375,9 +474,11 @@ class TransformCubit(double pixelRatio, [Offset? position])
   CameraTransform _clampTransform({
     required CameraTransform transform,
     required EditorRuntimeContext runtime,
+    Area? currentArea,
   }) {
     final bounds = calculateViewportBounds(
       runtime: runtime,
+      currentArea: currentArea,
       customTransform: transform,
     );
     if (bounds == null) return transform;
@@ -591,9 +692,85 @@ class TransformCubit(double pixelRatio, [Offset? position])
       zoom(delta, cursor);
       return;
     }
-    final transform = state.withSize(state.size * delta, cursor);
+    var targetScale = state.size * delta;
+    if (runtime.settingsCubit.state.notebookMode) {
+      final nbArea = runtime.viewCubit.activeNotebookArea;
+      if (nbArea != null) {
+        final fitScale = calculateNotebookFitScale(
+          area: nbArea,
+          runtime: runtime,
+        );
+        if (fitScale != null && targetScale < fitScale) {
+          targetScale = fitScale;
+        }
+      }
+    }
+    final transform = state.withSize(targetScale, cursor);
     final clamped = _clampTransform(transform: transform, runtime: runtime);
     teleport(clamped.position, clamped.size);
+  }
+
+  /// Applies pan, optional rotation, and optional zoom from a single scale
+  /// gesture frame in one atomic emit so the canvas rebuilds at most once per frame.
+  void transformGestureConstrained({
+    required Offset panDelta,
+    double rotationDelta = 0,
+    double scaleDelta = 1,
+    Offset cursor = .zero,
+    required EditorRuntimeContext runtime,
+    DocumentBloc? bloc,
+    Area? currentArea,
+  }) {
+    final locks = runtime.viewCubit.state.locks;
+    final hasRotation =
+        rotationDelta.abs() > 0.0005 &&
+        !locks.lockRotation &&
+        !runtime.settingsCubit.state.notebookMode;
+    final hasZoom = (scaleDelta - 1).abs() > 0.0005 && !locks.lockZoom;
+
+    // Fast path: pure pan with edge-area switching support
+    if (!hasRotation && !hasZoom) {
+      moveConstrained(
+        panDelta,
+        runtime: runtime,
+        bloc: bloc,
+        currentArea: currentArea,
+      );
+      return;
+    }
+
+    var effectivePan = panDelta;
+    if (locks.lockHorizontal) effectivePan = Offset(0, effectivePan.dy);
+    if (locks.lockVertical) effectivePan = Offset(effectivePan.dx, 0);
+
+    var next = state.withPosition(state.position + effectivePan);
+    if (hasRotation) {
+      next = next.withRotation(next.rotation + rotationDelta, cursor);
+    }
+    if (hasZoom) {
+      var targetScale = next.size * scaleDelta;
+      if (runtime.settingsCubit.state.notebookMode) {
+        final nbArea = runtime.viewCubit.activeNotebookArea;
+        if (nbArea != null) {
+          final fitScale = calculateNotebookFitScale(
+            area: nbArea,
+            runtime: runtime,
+          );
+          if (fitScale != null && targetScale < fitScale) {
+            targetScale = fitScale;
+          }
+        }
+      }
+      next = next.withSize(targetScale, cursor);
+    }
+    final clamped = _clampTransform(
+      transform: next,
+      runtime: runtime,
+      currentArea: currentArea,
+    );
+    if (clamped != state) {
+      emit(clamped);
+    }
   }
 
   void rotateConstrained(
@@ -602,6 +779,9 @@ class TransformCubit(double pixelRatio, [Offset? position])
     Offset cursor = .zero,
     bool force = false,
   }) {
+    if (runtime.settingsCubit.state.notebookMode && !force) {
+      return;
+    }
     if (delta == 0 || (runtime.viewCubit.state.locks.lockRotation && !force)) {
       return;
     }
@@ -620,8 +800,21 @@ class TransformCubit(double pixelRatio, [Offset? position])
       this.size(size, cursor);
       return;
     }
+    var targetSize = size;
+    if (runtime.settingsCubit.state.notebookMode) {
+      final nbArea = runtime.viewCubit.activeNotebookArea;
+      if (nbArea != null) {
+        final fitScale = calculateNotebookFitScale(
+          area: nbArea,
+          runtime: runtime,
+        );
+        if (fitScale != null && targetSize < fitScale) {
+          targetSize = fitScale;
+        }
+      }
+    }
     final transform = _clampTransform(
-      transform: state.withSize(size, cursor),
+      transform: state.withSize(targetSize, cursor),
       runtime: runtime,
     );
     teleport(transform.position, transform.size);

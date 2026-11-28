@@ -447,16 +447,6 @@ final _keyboardSettingsPage = SettingsLeapPage<ButterflySettings>(
     ]);
   },
   sections: {
-    'help': SettingsLeapSection(
-      settings: [
-        SettingsLeapActionSetting(
-          id: 'shortcuts',
-          displayName: (context) => AppLocalizations.of(context).shortcuts,
-          icon: PhosphorIconsLight.keyboard,
-          onTap: (context) => openHelp(['shortcuts'], 'keyboard'),
-        ),
-      ],
-    ),
     'holdShortcuts': SettingsLeapSection(
       wrapBuilder: false,
       builder: (context, state, child) =>
@@ -470,21 +460,17 @@ final _keyboardSettingsPage = SettingsLeapPage<ButterflySettings>(
         [
           newShortcut,
           newFromTemplateShortcut,
-          exportShortcut,
-          exportTextShortcut,
           imageExportShortcut,
           pdfExportShortcut,
-          svgExportShortcut,
           packsShortcut,
           settingsShortcut,
-          exitShortcut,
         ],
       ),
     ),
     'project': SettingsLeapSection(
       wrapBuilder: false,
       builder: (context, state, child) =>
-          _buildKeyboardShortcutSection(context, 'Project', [
+          _buildKeyboardShortcutSection(context, 'Tài liệu', [
             searchShortcut,
             undoShortcut,
             redoShortcut,
@@ -499,11 +485,8 @@ final _keyboardSettingsPage = SettingsLeapPage<ButterflySettings>(
             rotateDragShortcut,
             fullScreenShortcut,
             hideUIShortcut,
-            nextShortcut,
-            previousShortcut,
             nextPageShortcut,
             previousPageShortcut,
-            togglePresentationShortcut,
             selectAllShortcut,
             pasteShortcut,
             contextMenuShortcut,
@@ -751,11 +734,7 @@ final _repeatedTapShortcutsNote = SettingsLeapCustomSetting<ButterflySettings>(
 );
 
 Widget _shortcutsHelpHeader(BuildContext context, ButterflySettings state) {
-  return IconButton(
-    icon: const PhosphorIcon(PhosphorIconsLight.sealQuestion),
-    tooltip: AppLocalizations.of(context).help,
-    onPressed: () => openHelp(['shortcuts'], 'configure'),
-  );
+  return const SizedBox.shrink();
 }
 
 String _getDoubleName(BuildContext context, String inputName) =>
@@ -1087,15 +1066,6 @@ Widget _pointerTestSection(
   Widget child,
 ) {
   return const _PointerTest();
-}
-
-void _changeFlag(BuildContext context, String flag, bool enabled) {
-  final cubit = context.read<SettingsCubit>();
-  if (enabled) {
-    cubit.addFlag(flag);
-  } else {
-    cubit.removeFlag(flag);
-  }
 }
 
 class _PointerTest extends StatefulWidget {

@@ -9,6 +9,8 @@ import 'package:butterfly/cubits/editor_controller.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/transform.dart';
 import 'package:butterfly/handlers/handler.dart';
+import 'package:butterfly/helpers/notebook.dart';
+import 'package:butterfly/helpers/rect.dart';
 import 'package:butterfly/services/pointer_shortcuts.dart';
 import 'package:butterfly/services/import.dart';
 import 'package:butterfly/services/logger.dart';

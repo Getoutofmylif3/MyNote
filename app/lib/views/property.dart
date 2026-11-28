@@ -1,11 +1,11 @@
 import 'dart:math';
 
 import 'package:butterfly/api/file_system.dart';
-import 'package:butterfly/api/open.dart';
 import 'package:butterfly/bloc/document_bloc.dart';
 import 'package:butterfly/cubits/editor_controller.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/dialogs/packs/asset.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/widgets/editable_list_tile.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:material_ui/material_ui.dart';
@@ -46,6 +46,7 @@ class _PropertyViewState extends State<PropertyView>
   ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOutCubic));
   final _scrollController = ScrollController();
   Selection? _lastSelection;
+  bool _expandedElementInspector = false;
 
   double _size = 500;
 
@@ -66,6 +67,7 @@ class _PropertyViewState extends State<PropertyView>
         var selection = state.selection;
         if (selection == null) {
           _controller.forward();
+          _expandedElementInspector = false;
         } else {
           _controller.reverse();
         }
@@ -73,6 +75,23 @@ class _PropertyViewState extends State<PropertyView>
         _lastSelection = selection;
         if (showing == null) {
           return Container();
+        }
+        if (showing is ElementSelection && !_expandedElementInspector) {
+          return Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12, left: 16, right: 16),
+              child: FadeTransition(
+                opacity: _fadeAnimation,
+                child: _ElementObjectMenuPill(
+                  selection: showing,
+                  onExpandInspector: () =>
+                      setState(() => _expandedElementInspector = true),
+                  onClose: _closeView,
+                ),
+              ),
+            ),
+          );
         }
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -175,7 +194,6 @@ class _PropertyCardState extends State<_PropertyCard> {
   Widget build(BuildContext context) {
     final selection = widget.selection;
     final caption = selection.getLocalizedCaption(context);
-    final help = selection.help;
     final multi = selection.selected.length != 1;
     final selected = selection.selected.first;
     final icon = selection.icon(filled: multi);
@@ -267,9 +285,19 @@ class _PropertyCardState extends State<_PropertyCard> {
               ],
             ),
           );
-    return Card(
-      elevation: 6,
-      margin: widget.edgeAttached ? const EdgeInsets.all(8) : null,
+    return Container(
+      margin: widget.edgeAttached
+          ? const EdgeInsets.all(8)
+          : const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).brightness == Brightness.dark
+            ? MyNoteDesign.surfaceDark
+            : MyNoteDesign.surfaceLight,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(MyNoteDesign.cardRadius),
+        ),
+        boxShadow: MyNoteDesign.floatingPillShadow,
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
         child: AnimatedSize(
@@ -324,14 +352,6 @@ class _PropertyCardState extends State<_PropertyCard> {
                               );
                             },
                           ),
-                        if (help.isNotEmpty)
-                          IconButton(
-                            tooltip: AppLocalizations.of(context).help,
-                            icon: const PhosphorIcon(
-                              PhosphorIconsLight.sealQuestion,
-                            ),
-                            onPressed: () => openHelp(help),
-                          ),
                         const SizedBox(height: 42, child: VerticalDivider()),
                         if (!widget.isMobile)
                           BlocBuilder<ToolCubit, ToolRuntimeState>(
@@ -379,6 +399,197 @@ class _PropertyCardState extends State<_PropertyCard> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Floating GoodNotes-style Object Menu Pill shown above selected elements
+/// (`08-object-menu-text.jpg`, `21-lasso-object-menu.png`, `37-image-edit.webp`).
+class _ElementObjectMenuPill extends StatelessWidget {
+  final ElementSelection selection;
+  final VoidCallback onExpandInspector;
+  final VoidCallback onClose;
+
+  const _ElementObjectMenuPill({
+    required this.selection,
+    required this.onExpandInspector,
+    required this.onClose,
+  });
+
+  void _duplicateElements(BuildContext context, {bool deleteOriginal = false}) {
+    final bloc = context.read<DocumentBloc>();
+    final state = bloc.state;
+    if (state is! DocumentLoadSuccess) return;
+    final duplicated = <PadElement>[];
+    for (final renderer in selection.selected) {
+      final moved = renderer.transform(
+        position: deleteOriginal ? Offset.zero : const Offset(24, 24),
+        relative: true,
+      );
+      final element = (moved?.element ?? renderer.element).copyWith(
+        id: createUniqueId(),
+      );
+      duplicated.add(element);
+    }
+    if (duplicated.isEmpty) return;
+    if (deleteOriginal) {
+      selection.onDelete(context);
+      context.read<ToolCubit>().resetSelection(force: true);
+      return;
+    }
+    bloc.add(ElementsCreated(duplicated, pageName: state.pageName));
+    bloc.delayedBake();
+  }
+
+  Future<void> _recolorElements(BuildContext context) async {
+    final bloc = context.read<DocumentBloc>();
+    final state = bloc.state;
+    if (state is! DocumentLoadSuccess) return;
+    const palette = [
+      SRGBColor(0xFF1A1A1A),
+      SRGBColor(0xFF1E62D0),
+      SRGBColor(0xFFDC2626),
+      SRGBColor(0xFF16A34A),
+      SRGBColor(0xFF7C3AED),
+      SRGBColor(0xFFEA580C),
+    ];
+    final picked = await showDialog<SRGBColor>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Đổi màu đối tượng'),
+        content: Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final c in palette)
+              InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.of(dialogCtx).pop(c),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: Color(c.value),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: Colors.black.withValues(alpha: 0.15),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    final updated = <String, List<PadElement>>{};
+    for (final renderer in selection.selected) {
+      final el = renderer.element;
+      final id = el.id;
+      if (id == null) continue;
+      if (el is PenElement) {
+        updated[id] = [
+          el.copyWith(
+            property: el.property.copyWith(
+              paint: ElementPaint.solid(color: picked),
+            ),
+          ),
+        ];
+      } else if (el is ShapeElement) {
+        updated[id] = [
+          el.copyWith(
+            property: el.property.copyWith(
+              paint: ElementPaint.solid(color: picked),
+            ),
+          ),
+        ];
+      }
+    }
+    if (updated.isEmpty) return;
+    bloc.add(ElementsChanged(updated, pageName: state.pageName));
+    bloc.delayedBake();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark
+        ? MyNoteDesign.surfaceDark
+        : MyNoteDesign.surfaceLight;
+    final fgColor = isDark ? MyNoteDesign.onBlue : MyNoteDesign.textPrimary;
+    final loc = AppLocalizations.of(context);
+    final hasColorable = selection.selected.any(
+      (r) => r.element is PenElement || r.element is ShapeElement,
+    );
+
+    Widget pillAction({
+      required String tooltip,
+      required PhosphorIconData icon,
+      required VoidCallback onPressed,
+      Color? color,
+    }) => IconButton(
+      constraints: const BoxConstraints(minWidth: 42, minHeight: 42),
+      tooltip: tooltip,
+      icon: PhosphorIcon(icon, size: 20, color: color ?? fgColor),
+      onPressed: onPressed,
+    );
+
+    return Container(
+      height: MyNoteDesign.floatingPillHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(MyNoteDesign.pillRadius),
+        ),
+        boxShadow: MyNoteDesign.floatingPillShadow,
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasColorable)
+              pillAction(
+                tooltip: 'Đổi màu',
+                icon: PhosphorIconsLight.palette,
+                onPressed: () => _recolorElements(context),
+              ),
+            pillAction(
+              tooltip: 'Cắt',
+              icon: PhosphorIconsLight.scissors,
+              onPressed: () =>
+                  _duplicateElements(context, deleteOriginal: true),
+            ),
+            pillAction(
+              tooltip: '${loc.duplicate} / Sao chép',
+              icon: PhosphorIconsLight.copySimple,
+              onPressed: () => _duplicateElements(context),
+            ),
+            if (selection.showDeleteButton)
+              pillAction(
+                tooltip: loc.delete,
+                icon: PhosphorIconsLight.trash,
+                color: MyNoteDesign.danger,
+                onPressed: () {
+                  selection.onDelete(context);
+                  context.read<ToolCubit>().resetSelection(force: true);
+                },
+              ),
+            const SizedBox(height: 24, child: VerticalDivider(width: 8)),
+            pillAction(
+              tooltip: loc.properties,
+              icon: PhosphorIconsLight.dotsThreeCircle,
+              onPressed: onExpandInspector,
+            ),
+            pillAction(
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              icon: PhosphorIconsLight.x,
+              onPressed: onClose,
+            ),
+          ],
         ),
       ),
     );

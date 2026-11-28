@@ -9,18 +9,10 @@ class ToolSelection<T extends Tool> extends Selection<T> {
     PenTool e => PenToolSelection([e]),
     EraserTool e => EraserToolSelection([e]),
     SelectTool e => SelectToolSelection([e]),
-    AreaTool e => AreaToolSelection([e]),
-    GridTool e => GridToolSelection([e]),
-    LaserTool e => LaserToolSelection([e]),
     RulerTool e => RulerToolSelection([e]),
     ShapeTool e => ShapeToolSelection([e]),
     TableTool e => TableToolSelection([e]),
-    StampTool e => StampToolSelection([e]),
-    TextureTool e => TextureToolSelection([e]),
-    BarcodeTool e => BarcodeToolSelection([e]),
     AssetTool e => AssetToolSelection([e]),
-    PolygonTool e => PolygonToolSelection([e]),
-    SpacerTool e => SpacerToolSelection([e]),
     _ => ToolSelection<T>([selected]),
   } as ToolSelection<T>;
 

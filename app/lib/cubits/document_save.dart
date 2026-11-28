@@ -50,10 +50,9 @@ class DocumentSaveCubit(
   ExternalStorage? getRemoteStorage() =>
       settingsCubit.getRemote(state.location.remote);
 
-  bool hasAutosave(NetworkingService networkingService) =>
+  bool hasAutosave() =>
       settingsCubit.state.autosave &&
-      (networkingService.isActive ||
-          !(state.embedding?.save ?? true) ||
+      (!(state.embedding?.save ?? true) ||
           (!kIsWeb &&
               (!state.absolute ||
                   (state.location.absolute &&
@@ -67,8 +66,7 @@ class DocumentSaveCubit(
                       false))));
 
   Future<AssetLocation> save(
-    DocumentBloc bloc,
-    NetworkingService networkingService, {
+    DocumentBloc bloc, {
     AssetLocation? location,
     String? name,
     bool force = false,
@@ -81,9 +79,6 @@ class DocumentSaveCubit(
         (state.saved == .saved || state.saved == .absoluteRead)) {
       await editorSessionCubit?.saveNow();
       return state.location;
-    }
-    if (networkingService.isClient) {
-      return AssetLocation.empty;
     }
     if (state.isSaveDelayed && isAutosave) {
       return state.location;

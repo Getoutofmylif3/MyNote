@@ -1,66 +1,43 @@
-import 'dart:convert';
-import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:butterfly/actions/shortcuts.dart';
-import 'package:butterfly/api/connection_icon.dart';
 import 'package:butterfly/api/file_system.dart';
-import 'package:butterfly/api/open.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/dialogs/input.dart';
-import 'package:butterfly/dialogs/collaboration/options.dart';
+import 'package:butterfly/helpers/notebook.dart';
 import 'package:butterfly/main.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:butterfly/services/document_state.dart';
-import 'package:butterfly/services/logger.dart';
 import 'package:butterfly/settings/data.dart';
 import 'package:butterfly/settings/display_calibration.dart';
-import 'package:butterfly/settings/backup.dart';
-import 'package:butterfly/settings/connection.dart';
 import 'package:butterfly/theme.dart';
-import 'package:butterfly/visualizer/connection.dart';
-import 'package:butterfly/widgets/connection_icon_field.dart';
-import 'package:lw_sysapi/lw_sysapi.dart' show SystemFileDialogs;
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
-import 'package:flutter_localized_locales/flutter_localized_locales.dart';
 import 'package:go_router/go_router.dart';
-import 'package:html/parser.dart' as html_parser;
-import 'package:intl/intl.dart' show DateFormat;
 import 'package:keybinder/keybinder.dart';
 import 'package:lw_file_system/lw_file_system.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:settings_leap/settings_leap.dart';
-import 'package:talker_flutter/talker_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:http/http.dart' as http;
 
 part 'pages/behaviors/home.dart';
 part 'pages/behaviors/persistence.dart';
-part 'pages/connections.dart';
 part 'pages/data.dart';
-part 'pages/experiments.dart';
 part 'pages/general.dart';
 part 'pages/inputs.dart';
-part 'pages/logs.dart';
 part 'pages/personalization.dart';
 part 'pages/view.dart';
 
 final settingsTree = SettingsLeapTree<ButterflySettings>({
   'general': _generalSettingsPage,
-  'data': _dataSettingsPage,
-  'behaviors': _behaviorsSettingsPage,
-  'inputs': _inputsSettingsPage,
-  'personalization': _personalizationSettingsPage,
   'view': _viewSettingsPage,
-  'connections': _connectionsSettingsPage,
-  'experiments': _experimentsSettingsPage,
-  'logs': _logsSettingsPage,
+  'personalization': _personalizationSettingsPage,
+  'inputs': _inputsSettingsPage,
+  'behaviors': _behaviorsSettingsPage,
+  'data': _dataSettingsPage,
 });
 
 void _resetSettingsPage(
@@ -80,15 +57,6 @@ void openSettingsPage(BuildContext context, String id) {
     SettingsDetailsPage(id: id, inView: true),
   )) {
     context.push('/settings/${id.replaceAll('.', '/')}');
-  }
-}
-
-void openConnectionSettings(BuildContext context, String remote) {
-  if (!SettingsLeapDialogNavigator.maybePush(
-    context,
-    ConnectionSettingsPage(remote: remote, inView: true),
-  )) {
-    context.pushNamed('connection', pathParameters: {'id': remote});
   }
 }
 
@@ -200,13 +168,21 @@ PreferredSizeWidget _butterflyAppBar(
   bool inView,
   Widget title,
   List<Widget>? actions,
-) => inView
-    ? AppBar(
-        title: title,
-        backgroundColor: Colors.transparent,
-        actions: actions ?? const [],
-      )
-    : WindowTitleBar<SettingsCubit, ButterflySettings>(
-        title: title,
-        actions: actions ?? const [],
-      );
+) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  final barColor = isDark
+      ? MyNoteDesign.primaryBlueDarkMode
+      : MyNoteDesign.primaryBlue;
+  return inView
+      ? AppBar(
+          title: title,
+          backgroundColor: barColor,
+          foregroundColor: MyNoteDesign.onBlue,
+          iconTheme: const IconThemeData(color: MyNoteDesign.onBlue),
+          actions: actions ?? const [],
+        )
+      : WindowTitleBar<SettingsCubit, ButterflySettings>(
+          title: title,
+          actions: actions ?? const [],
+        );
+}

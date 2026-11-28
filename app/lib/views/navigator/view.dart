@@ -1,10 +1,7 @@
-import 'package:butterfly/api/open.dart';
 import 'package:butterfly/cubits/editor_controller.dart';
 import 'package:butterfly/cubits/settings.dart';
-import 'package:butterfly/views/navigator/areas.dart';
-import 'package:butterfly/views/navigator/components.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/views/navigator/files.dart';
-import 'package:butterfly/views/navigator/waypoints.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
@@ -15,38 +12,26 @@ import 'layers.dart';
 import 'pages.dart';
 
 enum NavigatorPage {
-  waypoints,
-  areas,
-  layers,
   pages,
-  components,
+  layers,
   files;
 
   String getLocalizedName(BuildContext context) => switch (this) {
-    .waypoints => AppLocalizations.of(context).waypoints,
-    .areas => AppLocalizations.of(context).areas,
     .layers => AppLocalizations.of(context).layers,
     .pages => AppLocalizations.of(context).pages,
     .files => AppLocalizations.of(context).files,
-    .components => AppLocalizations.of(context).components,
   };
 
   (List<String>, String?) getHelp() => switch (this) {
-    .waypoints => (['waypoints'], null),
-    .areas => (['areas'], null),
     .layers => (['layers'], null),
     .pages => (['pages'], null),
     .files => (['storage'], null),
-    .components => (['pack'], 'components'),
   };
 
   PhosphorIconData icon({bool filled = false}) => switch (this) {
-    .waypoints => filled ? PhosphorIconsFill.mapPin : PhosphorIconsLight.mapPin,
-    .areas => filled ? PhosphorIconsFill.monitor : PhosphorIconsLight.monitor,
     .layers => filled ? PhosphorIconsFill.stack : PhosphorIconsLight.stack,
-    .pages => filled ? PhosphorIconsFill.book : PhosphorIconsLight.book,
-    .files => filled ? PhosphorIconsFill.file : PhosphorIconsLight.file,
-    .components => filled ? PhosphorIconsFill.cube : PhosphorIconsLight.cube,
+    .pages => filled ? PhosphorIconsFill.bookOpen : PhosphorIconsLight.bookOpen,
+    .files => filled ? PhosphorIconsFill.folder : PhosphorIconsLight.folder,
   };
 }
 
@@ -59,154 +44,49 @@ class NavigatorView extends StatefulWidget {
   State<NavigatorView> createState() => _NavigatorViewState();
 }
 
-class _NavigatorViewState extends State<NavigatorView>
-    with TickerProviderStateMixin {
-  late final AnimationController _animationController;
-  late final Animation<double> _animation;
-
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 100),
-      vsync: this,
-    );
-    _animation = CurvedAnimation(
-      parent: _animationController,
-      curve: Curves.easeInOut,
-    );
-  }
-
-  @override
-  void dispose() {
-    _animationController.dispose();
-    super.dispose();
-  }
-
+class _NavigatorViewState extends State<NavigatorView> {
   @override
   Widget build(BuildContext context) {
-    final embedded = context.select<DocumentSaveCubit, bool>(
-      (cubit) => cubit.state.embedding != null,
-    );
-    final pages = NavigatorPage.values
-        .where((page) => !embedded || page != .files)
-        .toList();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = ColorScheme.of(context);
+    final bgColor = isDark
+        ? MyNoteDesign.surfaceDark
+        : MyNoteDesign.surfaceLight;
+    final borderColor = isDark
+        ? colorScheme.outlineVariant
+        : MyNoteDesign.dividerLight;
+
     return BlocBuilder<SettingsCubit, ButterflySettings>(
       buildWhen: (previous, current) =>
           previous.navigatorPosition != current.navigatorPosition,
-      builder: (context, settings) =>
-          BlocBuilder<EditorViewCubit, EditorViewState>(
-            buildWhen: (previous, current) =>
-                previous.navigatorEnabled != current.navigatorEnabled ||
-                previous.navigatorPage != current.navigatorPage,
-            builder: (context, viewState) {
-              final selected = pages.indexOf(viewState.navigatorPage);
-              void selectPage(int index) {
-                final cubit = context.read<EditorViewCubit>();
-                if (selected == index) {
-                  cubit.setNavigator(enabled: !viewState.navigatorEnabled);
-                  return;
-                }
-                cubit.setNavigator(page: pages[index], enabled: true);
-              }
-
-              if (viewState.navigatorEnabled) {
-                _animationController.forward();
-              } else {
-                _animationController.reverse();
-              }
-              return Row(
-                textDirection: settings.navigatorPosition == .left
-                    ? TextDirection.rtl
-                    : .ltr,
-                mainAxisAlignment: settings.navigatorPosition == .left
-                    ? MainAxisAlignment.start
-                    : .end,
-                children: [
-                  SizeTransition(
-                    sizeFactor: _animation,
-                    axis: .horizontal,
-                    alignment: Alignment.centerLeft,
-                    child: AnimatedBuilder(
-                      animation: _animation,
-                      child: SizedBox(
-                        width: kNavigatorDrawerWidth,
-                        child: Card(
-                          margin: widget.floating
-                              ? EdgeInsets.only(
-                                  left: settings.navigatorPosition == .left
-                                      ? 0
-                                      : 8,
-                                  right: settings.navigatorPosition == .right
-                                      ? 0
-                                      : 8,
-                                  top: 8,
-                                  bottom: 8,
-                                )
-                              : null,
-                          clipBehavior: widget.floating ? Clip.antiAlias : null,
-                          child: DocumentNavigator(asDialog: false),
-                        ),
-                      ),
-                      builder: (context, child) {
-                        if (_animation.value == 0) {
-                          return const SizedBox();
-                        }
-                        return child!;
-                      },
-                    ),
+      builder: (context, settings) {
+        final isLeft = settings.navigatorPosition == .left;
+        return Container(
+          width: kNavigatorDrawerWidth,
+          decoration: BoxDecoration(
+            color: bgColor,
+            border: widget.floating
+                ? Border.all(color: borderColor)
+                : Border(
+                    right: isLeft
+                        ? BorderSide(color: borderColor)
+                        : BorderSide.none,
+                    left: !isLeft
+                        ? BorderSide(color: borderColor)
+                        : BorderSide.none,
                   ),
-                  if (widget.floating)
-                    Card(
-                      elevation: 6,
-                      margin: const EdgeInsets.all(8),
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (var i = 0; i < pages.length; i++)
-                                IconButton(
-                                  tooltip: pages[i].getLocalizedName(context),
-                                  isSelected:
-                                      viewState.navigatorEnabled &&
-                                      selected == i,
-                                  icon: PhosphorIcon(pages[i].icon()),
-                                  selectedIcon: PhosphorIcon(
-                                    pages[i].icon(filled: true),
-                                  ),
-                                  onPressed: () => selectPage(i),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    NavigationRail(
-                      scrollable: true,
-                      minWidth: kNavigationRailWidth,
-                      destinations: pages
-                          .map(
-                            (e) => NavigationRailDestination(
-                              icon: PhosphorIcon(e.icon()),
-                              label: Text(e.getLocalizedName(context)),
-                            ),
-                          )
-                          .toList(),
-                      selectedIndex: viewState.navigatorEnabled
-                          ? selected < 0
-                                ? 0
-                                : selected
-                          : null,
-                      groupAlignment: 0,
-                      onDestinationSelected: selectPage,
-                    ),
-                ],
-              );
-            },
+            borderRadius: widget.floating
+                ? const BorderRadius.all(
+                    Radius.circular(MyNoteDesign.cardRadius),
+                  )
+                : null,
+            boxShadow: widget.floating ? MyNoteDesign.floatingPillShadow : null,
           ),
+          margin: widget.floating ? const EdgeInsets.all(8) : EdgeInsets.zero,
+          clipBehavior: Clip.antiAlias,
+          child: const DocumentNavigator(asDialog: false),
+        );
+      },
     );
   }
 }
@@ -220,64 +100,139 @@ class DocumentNavigator extends StatefulWidget {
   State<DocumentNavigator> createState() => _DocumentNavigatorState();
 }
 
-class _DocumentNavigatorState extends State<DocumentNavigator>
-    with SingleTickerProviderStateMixin {
+class _DocumentNavigatorState extends State<DocumentNavigator> {
   @override
   Widget build(BuildContext context) {
     final embedded = context.select<DocumentSaveCubit, bool>(
       (cubit) => cubit.state.embedding != null,
     );
+    final tabs = NavigatorPage.values
+        .where((page) => !embedded || page != .files)
+        .toList();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = ColorScheme.of(context);
+
     return BlocBuilder<EditorViewCubit, EditorViewState>(
       buildWhen: (previous, current) =>
           previous.navigatorPage != current.navigatorPage,
       builder: (context, viewState) {
         final page = embedded && viewState.navigatorPage == .files
-            ? NavigatorPage.waypoints
+            ? NavigatorPage.pages
             : viewState.navigatorPage;
         final body = switch (page) {
-          .waypoints => const WaypointsView(),
-          .areas => const AreasView(),
           .layers => const LayersView(),
           .pages => const PagesView(),
           .files => const FilesNavigatorPage(),
-          .components => const ComponentsView(),
         };
+
         final content = Scaffold(
           key: ValueKey(('navigator', page)),
           backgroundColor: Colors.transparent,
           appBar: AppBar(
-            centerTitle: true,
+            centerTitle: false,
             backgroundColor: Colors.transparent,
+            toolbarHeight: 48,
             leading: widget.asDialog
-                ? IconButton.outlined(
+                ? IconButton(
                     icon: const PhosphorIcon(PhosphorIconsLight.x),
                     onPressed: () => Navigator.of(context).pop(),
-                    tooltip: MaterialLocalizations.of(context)
-                        .closeButtonTooltip,
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).closeButtonTooltip,
                   )
                 : null,
             automaticallyImplyLeading: false,
-            title: Text(page.getLocalizedName(context)),
+            title: Text(
+              page.getLocalizedName(context),
+              style: TextTheme.of(context).titleMedium,
+            ),
             actions: [
-              IconButton(
-                icon: const PhosphorIcon(PhosphorIconsLight.sealQuestion),
-                onPressed: () {
-                  final help = page.getHelp();
-                  openHelp(help.$1, help.$2);
-                },
-                tooltip: AppLocalizations.of(context).help,
-              ),
+              if (!widget.asDialog)
+                IconButton(
+                  icon: const PhosphorIcon(PhosphorIconsLight.x, size: 18),
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed: () => context.read<EditorViewCubit>().setNavigator(
+                    enabled: false,
+                  ),
+                ),
             ],
           ),
-          body: SafeArea(
-            child: Align(alignment: Alignment.topCenter, child: body),
+          body: Column(
+            children: [
+              Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: isDark
+                          ? colorScheme.outlineVariant
+                          : MyNoteDesign.dividerLight,
+                    ),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final tab in tabs)
+                      Tooltip(
+                        message: tab.getLocalizedName(context),
+                        child: Material(
+                          color: tab == page
+                              ? (isDark
+                                    ? MyNoteDesign.primaryBlueDarkMode
+                                    : MyNoteDesign.selectedChipBg)
+                              : Colors.transparent,
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(MyNoteDesign.selectedToolRadius),
+                          ),
+                          child: InkWell(
+                            borderRadius: const BorderRadius.all(
+                              Radius.circular(MyNoteDesign.selectedToolRadius),
+                            ),
+                            onTap: () => context
+                                .read<EditorViewCubit>()
+                                .setNavigator(page: tab, enabled: true),
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Center(
+                                child: PhosphorIcon(
+                                  tab.icon(filled: tab == page),
+                                  size: 20,
+                                  color: tab == page
+                                      ? (isDark
+                                            ? MyNoteDesign.onBlue
+                                            : MyNoteDesign.primaryBlue)
+                                      : (isDark
+                                            ? colorScheme.onSurfaceVariant
+                                            : MyNoteDesign.textSecondary),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: body,
+                  ),
+                ),
+              ),
+            ],
           ),
         );
         if (widget.asDialog) {
           return Dialog.fullscreen(child: content);
         }
         return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
+          duration: const Duration(milliseconds: 180),
           child: content,
         );
       },

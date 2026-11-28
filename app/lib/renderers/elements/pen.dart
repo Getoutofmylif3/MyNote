@@ -1,6 +1,9 @@
 part of '../renderer.dart';
 
 class PenRenderer extends Renderer<PenElement> {
+  static const int _kMaxRetainedHiddenPaths = 1500;
+  static final List<PenRenderer> _retainedHiddenPaths = [];
+
   @override
   Rect rect;
 
@@ -33,6 +36,10 @@ class PenRenderer extends Renderer<PenElement> {
   Path? _cachedFillPath;
   Path? _cachedStrokePath;
   PathHitCalculator? _cachedHitCalculator;
+  Paint? _cachedSolidStrokePaint;
+  Paint? _cachedSolidForegroundHighlighterPaint;
+  Paint? _cachedSolidFillPaint;
+  bool _isHidden = false;
   final _strokePaint = ElementPaintRenderer();
   final _fillPaint = ElementPaintRenderer();
 
@@ -54,9 +61,13 @@ class PenRenderer extends Renderer<PenElement> {
   }
 
   void _clearCachedPaths() {
+    _retainedHiddenPaths.remove(this);
     _cachedFillPath = null;
     _cachedStrokePath = null;
     _cachedHitCalculator = null;
+    _cachedSolidStrokePaint = null;
+    _cachedSolidForegroundHighlighterPaint = null;
+    _cachedSolidFillPaint = null;
   }
 
   void _computePaths() {
@@ -75,27 +86,34 @@ class PenRenderer extends Renderer<PenElement> {
     }
 
     if (property.paint.previewColor.a > 0) {
-      final outlinePoints = _getOutlinePoints();
-      if (outlinePoints.isNotEmpty) {
-        final strokePath = Path();
-        if (outlinePoints.length < 2) {
-          strokePath.addOval(
-            Rect.fromCircle(center: outlinePoints[0], radius: 1),
-          );
-        } else {
-          strokePath.moveTo(outlinePoints[0].dx, outlinePoints[0].dy);
-          for (int i = 1; i < outlinePoints.length - 1; ++i) {
-            final p0 = outlinePoints[i];
-            final p1 = outlinePoints[i + 1];
-            strokePath.quadraticBezierTo(
-              p0.dx,
-              p0.dy,
-              (p0.dx + p1.dx) / 2,
-              (p0.dy + p1.dy) / 2,
+      if (points.length == 1) {
+        final p = points.first;
+        final radius = max(1.0, property.strokeWidth / 2);
+        _cachedStrokePath = Path()
+          ..addOval(Rect.fromCircle(center: Offset(p.x, p.y), radius: radius));
+      } else {
+        final outlinePoints = _getOutlinePoints();
+        if (outlinePoints.isNotEmpty) {
+          final strokePath = Path();
+          if (outlinePoints.length < 2) {
+            strokePath.addOval(
+              Rect.fromCircle(center: outlinePoints[0], radius: 1),
             );
+          } else {
+            strokePath.moveTo(outlinePoints[0].dx, outlinePoints[0].dy);
+            for (int i = 1; i < outlinePoints.length - 1; ++i) {
+              final p0 = outlinePoints[i];
+              final p1 = outlinePoints[i + 1];
+              strokePath.quadraticBezierTo(
+                p0.dx,
+                p0.dy,
+                (p0.dx + p1.dx) / 2,
+                (p0.dy + p1.dy) / 2,
+              );
+            }
           }
+          _cachedStrokePath = strokePath;
         }
-        _cachedStrokePath = strokePath;
       }
     }
   }
@@ -169,14 +187,43 @@ class PenRenderer extends Renderer<PenElement> {
   ) => _strokePaint.uses(path) || _fillPaint.uses(path);
 
   @override
+  void onVisible(
+    EditorController editorController,
+    DocumentLoaded blocState,
+    CameraTransform renderTransform,
+    ui.Size size,
+  ) {
+    _isHidden = false;
+    _retainedHiddenPaths.remove(this);
+  }
+
+  @override
   void onHidden(
     EditorController editorController,
     DocumentLoaded blocState,
     CameraTransform renderTransform,
     ui.Size size,
   ) {
-    _clearCachedPaths();
+    _isHidden = true;
+    // Keep recently computed stroke paths cached across pans so scrolling back
+    // never triggers synchronous freehand.getStroke() stalls inside paint().
+    if (_cachedStrokePath == null && _cachedFillPath == null) return;
+    _retainedHiddenPaths.remove(this);
+    _retainedHiddenPaths.add(this);
+    while (_retainedHiddenPaths.length > _kMaxRetainedHiddenPaths) {
+      final oldest = _retainedHiddenPaths.removeAt(0);
+      if (!identical(oldest, this) && oldest._isHidden) {
+        oldest._cachedFillPath = null;
+        oldest._cachedStrokePath = null;
+        oldest._cachedHitCalculator = null;
+      }
+    }
   }
+
+  bool get isHighlighter =>
+      element.property.paint.previewColor.a > 0 &&
+      element.property.paint.previewColor.a < 200 &&
+      element.property.fillPaint.previewColor.a == 0;
 
   @override
   void build(
@@ -189,14 +236,14 @@ class PenRenderer extends Renderer<PenElement> {
     ColorScheme? colorScheme,
     bool foreground = false,
   ]) {
-    _build(canvas);
+    _build(canvas, foreground: foreground);
   }
 
   void buildCombined(Canvas canvas) {
     _build(canvas, combined: true);
   }
 
-  void _build(Canvas canvas, {bool combined = false}) {
+  void _build(Canvas canvas, {bool combined = false, bool foreground = false}) {
     final points = element.points;
     if (points.isEmpty) return;
     final property = element.property;
@@ -206,16 +253,61 @@ class PenRenderer extends Renderer<PenElement> {
     }
 
     if (property.fillPaint.previewColor.a > 0 && _cachedFillPath != null) {
-      final paint = _fillPaint.build(property.fillPaint, rect, style: .fill)
-        ..strokeCap = StrokeCap.round;
+      final Paint paint;
+      if (!combined && property.fillPaint is SolidElementPaint) {
+        paint = _cachedSolidFillPaint ??=
+            (_fillPaint.build(property.fillPaint, rect, style: .fill)
+              ..strokeCap = StrokeCap.round);
+      } else {
+        paint = _fillPaint.build(property.fillPaint, rect, style: .fill)
+          ..strokeCap = StrokeCap.round;
+      }
       _drawPath(canvas, _cachedFillPath!, paint, combined: combined);
     }
     if (property.paint.previewColor.a > 0 && _cachedStrokePath != null) {
-      final paint = _strokePaint.build(
-        property.paint,
-        expandedRect,
-        style: .fill,
-      )..strokeCap = StrokeCap.round;
+      final Paint paint;
+      if (!combined && property.paint is SolidElementPaint) {
+        if (isHighlighter && foreground) {
+          paint = _cachedSolidForegroundHighlighterPaint ??= (() {
+            final p = _strokePaint.build(
+              property.paint,
+              expandedRect,
+              style: .fill,
+            )..strokeCap = StrokeCap.round;
+            p.color = p.color.withValues(alpha: min(p.color.a, 0.3));
+            return p;
+          })();
+        } else {
+          paint = _cachedSolidStrokePaint ??= (() {
+            final p = _strokePaint.build(
+              property.paint,
+              expandedRect,
+              style: .fill,
+            )..strokeCap = StrokeCap.round;
+            if (isHighlighter) {
+              // Multiply preserves dark PDF text underneath without washing it out.
+              p.blendMode = BlendMode.multiply;
+            }
+            return p;
+          })();
+        }
+      } else {
+        paint = _strokePaint.build(
+          property.paint,
+          expandedRect,
+          style: .fill,
+        )..strokeCap = StrokeCap.round;
+        if (!combined && isHighlighter) {
+          if (foreground) {
+            paint.color = paint.color.withValues(
+              alpha: min(paint.color.a, 0.3),
+            );
+          } else {
+            // Multiply preserves dark PDF text underneath without washing it out.
+            paint.blendMode = BlendMode.multiply;
+          }
+        }
+      }
       _drawPath(canvas, _cachedStrokePath!, paint, combined: combined);
     }
   }
@@ -422,15 +514,43 @@ class PathHitCalculator extends HitCalculator {
     if (points.isEmpty || polygon.isEmpty || hitElementMode == .none) {
       return false;
     }
+    if (!isFinitePolygon(polygon)) return false;
     final path = points.map(_rotatePoint).toList();
     if (hitElementMode == .full) {
       return path.every((point) => isPointInPolygon(polygon, point));
     }
     if (path.length == 1) return isPointInPolygon(polygon, path.first);
+
+    // Precompute polygon AABB once so 99% of stroke segments reject in 4 float
+    // comparisons with zero allocations instead of running polygon tests per
+    // segment.
+    var polyLeft = polygon.first.dx;
+    var polyRight = polyLeft;
+    var polyTop = polygon.first.dy;
+    var polyBottom = polyTop;
+    for (var i = 1; i < polygon.length; i++) {
+      final p = polygon[i];
+      if (p.dx < polyLeft) polyLeft = p.dx;
+      if (p.dx > polyRight) polyRight = p.dx;
+      if (p.dy < polyTop) polyTop = p.dy;
+      if (p.dy > polyBottom) polyBottom = p.dy;
+    }
+    const epsilon = 1e-10;
+    final minX = polyLeft - epsilon;
+    final maxX = polyRight + epsilon;
+    final minY = polyTop - epsilon;
+    final maxY = polyBottom + epsilon;
+
     // A pen path is open: test each segment without closing the last point
     // back to the first, and include crossings between sparse samples.
     for (var i = 1; i < path.length; i++) {
-      if (isPolygonInPolygon(polygon, [path[i - 1], path[i]])) return true;
+      final a = path[i - 1];
+      final b = path[i];
+      if (a.dx < minX && b.dx < minX) continue;
+      if (a.dx > maxX && b.dx > maxX) continue;
+      if (a.dy < minY && b.dy < minY) continue;
+      if (a.dy > maxY && b.dy > maxY) continue;
+      if (isPolygonInPolygon(polygon, [a, b])) return true;
     }
     return false;
   }

@@ -1,9 +1,13 @@
 import 'package:butterfly/bloc/document_bloc.dart';
+import 'package:butterfly/cubits/editor_controller.dart';
 import 'package:butterfly/cubits/settings.dart';
+import 'package:butterfly/handlers/handler.dart';
+import 'package:butterfly/helpers/notebook.dart';
+import 'package:butterfly/services/import.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/widgets/document_page_preview.dart';
 
 import '../../widgets/multi_select.dart';
-import '../../widgets/reorderable_list_item.dart';
 
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +18,6 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../dialogs/delete.dart';
 import '../../dialogs/pages.dart' as pages_dialog;
-import '../../widgets/editable_list_tile.dart';
 
 typedef PageEntity = ({String path, String name, bool isFile});
 
@@ -90,6 +93,7 @@ class _PagesViewState extends State<PagesView> {
   String? _rangeError;
   bool _updatingRangeText = false;
   bool _showInternalPageNumbers = false;
+  bool _bookmarkedOnly = false;
 
   @override
   void dispose() {
@@ -216,30 +220,138 @@ class _PagesViewState extends State<PagesView> {
         final pages = state.data.getPagesWithNames();
         final index = state.data.getPageIndex(state.pageName);
         final currentArea = state.currentArea;
-        void addPage([int? index]) {
+        void addPage([int? index, PatternTemplate? template]) {
+          final settings = context.read<SettingsCubit>().state;
+          final InitialAreaDetails? initialArea;
+          if (settings.notebookMode) {
+            initialArea = createNotebookInitialArea(
+              templateArea: findNotebookPageArea(state.page),
+              settings: settings,
+            );
+          } else if (currentArea != null) {
+            initialArea = InitialAreaDetails(
+              width: currentArea.width,
+              height: currentArea.height,
+              name: AppLocalizations.of(context).areaIndex(1),
+            );
+          } else {
+            initialArea = null;
+          }
+          final backgrounds = template != null
+              ? [createNotebookPaperBackground(template)]
+              : state.page.backgrounds;
           final details = PageAddedDetails(
             index: index,
-            name: AppLocalizations.of(context)
-                .pageIndex(state.data.getPages().length + 1),
-            initialArea: currentArea != null
-                ? InitialAreaDetails(
-                    width: currentArea.width,
-                    height: currentArea.height,
-                    name: AppLocalizations.of(context).areaIndex(1),
-                  )
-                : null,
+            name: AppLocalizations.of(
+              context,
+            ).pageIndex(state.data.getPages().length + 1),
+            initialArea: initialArea,
           );
           context.read<DocumentBloc>().add(
             PagesAdded([
               details.copyWith(
-                page: details.resolvePage(state.page.backgrounds),
+                page: details.resolvePage(backgrounds),
               ),
             ]),
           );
         }
 
+        Future<void> showAddPageTemplateSheet() async {
+          final bloc = context.read<DocumentBloc>();
+          final importService = context.read<ImportService>();
+          final chosen = await showDialog<String>(
+            context: context,
+            builder: (dialogCtx) => AlertDialog(
+              title: const Text('Thêm trang mới'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    leading: const PhosphorIcon(PhosphorIconsLight.copySimple),
+                    title: const Text('Mẫu trang hiện tại'),
+                    onTap: () => Navigator.of(dialogCtx).pop('current'),
+                  ),
+                  ListTile(
+                    leading: const PhosphorIcon(PhosphorIconsLight.file),
+                    title: const Text('Giấy trắng'),
+                    onTap: () => Navigator.of(dialogCtx).pop('plain'),
+                  ),
+                  ListTile(
+                    leading: const PhosphorIcon(PhosphorIconsLight.textAlignLeft),
+                    title: const Text('Giấy kẻ dòng'),
+                    onTap: () => Navigator.of(dialogCtx).pop('ruled'),
+                  ),
+                  ListTile(
+                    leading: const PhosphorIcon(PhosphorIconsLight.gridFour),
+                    title: const Text('Giấy ô ly'),
+                    onTap: () => Navigator.of(dialogCtx).pop('quad'),
+                  ),
+                  ListTile(
+                    leading: const PhosphorIcon(PhosphorIconsLight.dotsNine),
+                    title: const Text('Giấy chấm bi'),
+                    onTap: () => Navigator.of(dialogCtx).pop('dotted'),
+                  ),
+                  const Divider(height: 12),
+                  ListTile(
+                    leading: const PhosphorIcon(PhosphorIconsLight.imageSquare),
+                    title: const Text('Nhập trang từ Ảnh / PDF...'),
+                    onTap: () => Navigator.of(dialogCtx).pop('import'),
+                  ),
+                ],
+              ),
+            ),
+          );
+          if (chosen == null || !context.mounted) return;
+          if (chosen == 'import') {
+            showImportAssetWizard(
+              ImportType.file,
+              context,
+              bloc,
+              importService,
+            );
+            return;
+          }
+          if (chosen == 'current') {
+            addPage();
+            return;
+          }
+          addPage(null, parseNotebookPaperTemplate(chosen));
+        }
+
+        final editorController = context.read<EditorController>();
+        final docKey =
+            editorController.saveCubit.state.location.path.isNotEmpty
+            ? editorController.saveCubit.state.location.path
+            : state.metadata.name;
+        PageBookmarkStore.instance.ensureLoaded();
+
         return Column(
           children: [
+            const SizedBox(height: 8),
+            // GoodNotes All Pages / Bookmarks filter pill (`36-pages-add-page.jpg`)
+            Row(
+              children: [
+                ChoiceChip(
+                  label: const Text('Tất cả trang'),
+                  selected: !_bookmarkedOnly,
+                  onSelected: (_) => setState(() => _bookmarkedOnly = false),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  avatar: PhosphorIcon(
+                    _bookmarkedOnly
+                        ? PhosphorIconsFill.bookmarkSimple
+                        : PhosphorIconsLight.bookmarkSimple,
+                    size: 16,
+                    color: _bookmarkedOnly ? MyNoteDesign.bookmarkRed : null,
+                  ),
+                  label: const Text('Đánh dấu'),
+                  selected: _bookmarkedOnly,
+                  onSelected: (_) => setState(() => _bookmarkedOnly = true),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
             TextFormField(
               controller: _locationController,
@@ -275,99 +387,70 @@ class _PagesViewState extends State<PagesView> {
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _locationController,
-                builder: (context, value, child) {
-                  final all = buildPageEntitiesForLocation(pages, value.text);
-                  return Material(
-                    type: .transparency,
-                    child: MultiSelectRegion<String>(
-                      controller: _selectionController,
-                      builder: (context, controller, child) =>
-                          ReorderableListView.builder(
-                            buildDefaultDragHandles: false,
-                            itemCount: all.length,
-                            onReorderItem: (oldIndex, newIndex) {
-                              if (oldIndex < 0 ||
-                                  oldIndex >= all.length ||
-                                  newIndex < 0 ||
-                                  newIndex >= all.length ||
-                                  !all[oldIndex].isFile) {
-                                return;
-                              }
-                              final anchorIndex = newIndex > oldIndex
-                                  ? newIndex + 1
-                                  : newIndex;
-                              int? pageIndex;
-                              if (anchorIndex < all.length) {
-                                final anchor = all[anchorIndex];
-                                if (!anchor.isFile) return;
-                                pageIndex = state.data.getPageIndex(
-                                  anchor.path,
-                                );
-                              } else {
-                                pageIndex =
-                                    state.data
-                                        .getPages(true)
-                                        .map(state.data.getPageIndex)
-                                        .nonNulls
-                                        .fold(
-                                          -1,
-                                          (maximum, index) =>
-                                              index > maximum ? index : maximum,
-                                        ) +
-                                    1;
-                              }
-                              if (pageIndex == null) return;
-                              context.read<DocumentBloc>().add(
-                                PageReordered(all[oldIndex].path, pageIndex),
-                              );
-                            },
-                            // Workaround for https://github.com/flutter/flutter/issues/187162. Remove once the issue is fixed.
-                            proxyDecorator: (context, index, animation) {
-                              return AnimatedBuilder(
-                                animation: animation,
-                                builder: (context, child) {
-                                  return Material(
-                                    color: ColorScheme.of(context).surface
-                                        .withValues(alpha: 0.8),
-                                    elevation: 6,
-                                    shadowColor: Colors.black45,
-                                    child: child,
-                                  );
-                                },
-                                child: ListTile(
-                                  title: Text(all[index].name),
-                                  leading: Icon(
-                                    all[index].isFile
-                                        ? PhosphorIconsLight.file
-                                        : PhosphorIconsLight.folderSimple,
-                                  ),
+              child: ListenableBuilder(
+                listenable: PageBookmarkStore.instance,
+                builder: (context, _) => ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _locationController,
+                  builder: (context, value, child) {
+                    var all = buildPageEntitiesForLocation(pages, value.text);
+                    if (_bookmarkedOnly) {
+                      all = all
+                          .where(
+                            (e) =>
+                                e.isFile &&
+                                PageBookmarkStore.instance.isBookmarked(
+                                  docKey,
+                                  e.path,
                                 ),
-                              );
-                            },
-                            itemBuilder: (BuildContext context, int index) {
-                              final entity = all[index];
-                              return _PageEntityListTile(
-                                entity: entity,
-                                state: state,
-                                selected: entity.path == currentName,
-                                showInternalPageNumber:
-                                    _showInternalPageNumbers,
-                                locationController: _locationController,
-                                controller: controller,
-                                data: state.data,
-                                index: index,
-                                onSelectionChanged: () {
-                                  setState(() => _rangeError = null);
-                                },
-                                key: ValueKey(entity.path),
-                              );
-                            },
+                          )
+                          .toList();
+                    }
+                    return Material(
+                      type: .transparency,
+                      child: MultiSelectRegion<String>(
+                        controller: _selectionController,
+                        builder: (context, controller, child) => GridView.builder(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 8,
                           ),
-                    ),
-                  );
-                },
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 14,
+                                childAspectRatio: 0.66,
+                              ),
+                          itemCount: _bookmarkedOnly
+                              ? all.length
+                              : all.length + 1,
+                          itemBuilder: (context, idx) {
+                            if (!_bookmarkedOnly && idx == all.length) {
+                              return _AddPageGridTile(
+                                onTap: showAddPageTemplateSheet,
+                              );
+                            }
+                            final entity = all[idx];
+                            return _PageThumbnailGridTile(
+                              key: ValueKey(entity.path),
+                              entity: entity,
+                              state: state,
+                              docKey: docKey,
+                              selected: entity.path == currentName,
+                              data: state.data,
+                              index: idx,
+                              locationController: _locationController,
+                              controller: controller,
+                              onSelectionChanged: () {
+                                setState(() => _rangeError = null);
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ),
             ValueListenableBuilder<TextEditingValue>(
@@ -597,12 +680,73 @@ class _PagesCreateBar extends StatelessWidget {
   }
 }
 
-class _PageEntityListTile extends StatelessWidget {
-  const _PageEntityListTile({
+class _AddPageGridTile extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _AddPageGridTile({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = isDark
+        ? MyNoteDesign.selectionBlue
+        : MyNoteDesign.primaryBlue;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Material(
+            color: accent.withValues(alpha: 0.05),
+            borderRadius: const BorderRadius.all(
+              Radius.circular(MyNoteDesign.thumbnailRadius),
+            ),
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: const BorderRadius.all(
+                Radius.circular(MyNoteDesign.thumbnailRadius),
+              ),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(MyNoteDesign.thumbnailRadius),
+                  ),
+                  border: Border.all(color: accent, width: 1.5),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    PhosphorIcon(
+                      PhosphorIconsLight.plus,
+                      size: 28,
+                      color: accent,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      AppLocalizations.of(context).add,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 22),
+      ],
+    );
+  }
+}
+
+class _PageThumbnailGridTile extends StatelessWidget {
+  const _PageThumbnailGridTile({
     required this.entity,
     required this.state,
+    required this.docKey,
     required this.selected,
-    required this.showInternalPageNumber,
     required this.locationController,
     required this.controller,
     required this.data,
@@ -613,8 +757,8 @@ class _PageEntityListTile extends StatelessWidget {
 
   final PageEntity entity;
   final DocumentLoadSuccess state;
+  final String docKey;
   final bool selected;
-  final bool showInternalPageNumber;
   final NoteData data;
   final int index;
   final TextEditingController locationController;
@@ -628,125 +772,247 @@ class _PageEntityListTile extends StatelessWidget {
     final isSelected = isSelectionMode
         ? controller.selectedIds.contains(entity.path)
         : selected;
-    return ReorderableListItem(
-      index: index,
-      enabled: editable && !isSelectionMode,
-      key: ValueKey(entity.path),
-      child: EditableListTile(
-        initialValue: entity.name,
-        selected: isSelected,
-        showEditIcon: !isSelectionMode,
-        leading: isSelectionMode && editable
-            ? Checkbox(
-                value: isSelected,
-                onChanged: (value) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colorScheme = ColorScheme.of(context);
+    final pageNumber = (data.getPageIndex(entity.path) ?? index) + 1;
+    final label = editable
+        ? (entity.name.isEmpty ? '$pageNumber' : entity.name)
+        : entity.name;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: const BorderRadius.all(
+                Radius.circular(MyNoteDesign.thumbnailRadius),
+              ),
+              onTap: () {
+                if (isSelectionMode && editable) {
                   controller.toggle(entity.path);
                   onSelectionChanged();
-                },
-              )
-            : BlocSelector<SettingsCubit, ButterflySettings, bool>(
-                selector: (settings) => settings.showNavigatorPreviews,
-                builder: (context, showPreview) {
-                  if (editable && showPreview) {
-                    return DeferredDocumentPagePreview(
-                      state: state,
-                      pageName: entity.path,
-                      page: entity.path == state.pageName ? state.page : null,
-                    );
-                  }
-                  return Icon(
-                    editable
-                        ? PhosphorIconsLight.file
-                        : PhosphorIconsLight.folderSimple,
-                    textDirection: .ltr,
-                  );
-                },
-              ),
-        textFormatter: (v) =>
-            v.isEmpty ? AppLocalizations.of(context).untitled : v,
-        subtitle: showInternalPageNumber && editable
-            ? Text(
-                AppLocalizations.of(context)
-                    .pageIndex((data.getPageIndex(entity.path) ?? index) + 1),
-              )
-            : null,
-        onTap: () {
-          if (isSelectionMode && editable) {
-            controller.toggle(entity.path);
-            onSelectionChanged();
-            return;
-          }
-          if (editable) {
-            context.read<DocumentBloc>().add(PageChanged(entity.path));
-          } else {
-            locationController.text = entity.path;
-          }
-        },
-        onLongPress: () {
-          if (!isSelectionMode && editable) {
-            controller.enableSelectionMode();
-            controller.select(entity.path);
-            onSelectionChanged();
-          }
-        },
-        onSaved: editable && !isSelectionMode
-            ? (value) => context.read<DocumentBloc>().add(
-                PageRenamed(
-                  entity.path,
-                  resolvePageRename(locationController.text, value),
+                  return;
+                }
+                if (editable) {
+                  context.read<DocumentBloc>().add(PageChanged(entity.path));
+                } else {
+                  locationController.text = entity.path;
+                }
+              },
+              onLongPress: () {
+                if (!isSelectionMode && editable) {
+                  controller.enableSelectionMode();
+                  controller.select(entity.path);
+                  onSelectionChanged();
+                }
+              },
+              child: Container(
+                decoration: BoxDecoration(
+                  color: editable
+                      ? MyNoteDesign.paperBg
+                      : (isDark
+                            ? MyNoteDesign.primaryBlueDarkMode
+                            : MyNoteDesign.selectedChipBg),
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(MyNoteDesign.thumbnailRadius),
+                  ),
+                  border: Border.all(
+                    color: isSelected
+                        ? MyNoteDesign.selectionBlue
+                        : (isDark
+                              ? colorScheme.outlineVariant
+                              : MyNoteDesign.dividerLight),
+                    width: isSelected ? 2 : 1,
+                  ),
                 ),
-              )
-            : null,
-        actions: editable && !isSelectionMode
-            ? [
-                MenuItemButton(
-                  leadingIcon: const PhosphorIcon(PhosphorIconsLight.check),
-                  onPressed: () {
-                    controller.enableSelectionMode();
-                    controller.select(entity.path);
-                    onSelectionChanged();
-                  },
-                  child: Text(AppLocalizations.of(context).select),
-                ),
-                MenuItemButton(
-                  leadingIcon: const PhosphorIcon(PhosphorIconsLight.copy),
-                  onPressed: () {
-                    final page = data.getPage(entity.path);
-                    if (page == null) return;
-                    context.read<DocumentBloc>().add(
-                      PagesAdded([
-                        PageAddedDetails(
-                          page: page,
-                          name: entity.name,
-                          index: (data.getPageIndex(entity.path) ?? index) + 1,
-                        ),
-                      ]),
-                    );
-                  },
-                  child: Text(AppLocalizations.of(context).duplicate),
-                ),
-                MenuItemButton(
-                  leadingIcon: const PhosphorIcon(PhosphorIconsLight.trash),
-                  onPressed: selected
-                      ? null
-                      : () async {
-                          final result = await showDialog<bool>(
-                            context: context,
-                            builder: (context) => const DeleteDialog(),
-                          );
-                          if (result != true) {
-                            return;
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (editable)
+                      BlocSelector<SettingsCubit, ButterflySettings, bool>(
+                        selector: (settings) => settings.showNavigatorPreviews,
+                        builder: (context, showPreview) {
+                          if (showPreview) {
+                            return Center(
+                              child: DeferredDocumentPagePreview(
+                                state: state,
+                                pageName: entity.path,
+                                page: entity.path == state.pageName
+                                    ? state.page
+                                    : null,
+                              ),
+                            );
                           }
-                          if (!context.mounted) return;
-                          context.read<DocumentBloc>().add(
-                            PageRemoved(entity.path),
+                          return const Center(
+                            child: PhosphorIcon(
+                              PhosphorIconsLight.file,
+                              size: 28,
+                              color: MyNoteDesign.textSecondary,
+                            ),
                           );
                         },
-                  child: Text(AppLocalizations.of(context).delete),
+                      )
+                    else
+                      const Center(
+                        child: PhosphorIcon(
+                          PhosphorIconsFill.folderSimple,
+                          size: 32,
+                          color: MyNoteDesign.primaryBlue,
+                        ),
+                      ),
+                    if (isSelectionMode && editable)
+                      Positioned(
+                        top: 2,
+                        left: 2,
+                        child: Checkbox(
+                          value: isSelected,
+                          onChanged: (_) {
+                            controller.toggle(entity.path);
+                            onSelectionChanged();
+                          },
+                        ),
+                      ),
+                    if (editable && !isSelectionMode)
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: ListenableBuilder(
+                          listenable: PageBookmarkStore.instance,
+                          builder: (context, _) {
+                            final bookmarked = PageBookmarkStore.instance
+                                .isBookmarked(docKey, entity.path);
+                            return GestureDetector(
+                              onTap: () => PageBookmarkStore.instance.toggle(
+                                docKey,
+                                entity.path,
+                              ),
+                              child: Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: colorScheme.surface.withValues(
+                                    alpha: bookmarked ? 0.92 : 0.72,
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Center(
+                                  child: PhosphorIcon(
+                                    bookmarked
+                                        ? PhosphorIconsFill.bookmarkSimple
+                                        : PhosphorIconsLight.bookmarkSimple,
+                                    size: 16,
+                                    color: bookmarked
+                                        ? MyNoteDesign.bookmarkRed
+                                        : MyNoteDesign.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
                 ),
-              ]
-            : null,
-      ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                  color: isSelected
+                      ? MyNoteDesign.selectionBlue
+                      : (isDark
+                            ? colorScheme.onSurfaceVariant
+                            : MyNoteDesign.textSecondary),
+                ),
+              ),
+            ),
+            if (editable && !isSelectionMode)
+              MenuAnchor(
+                menuChildren: [
+                  MenuItemButton(
+                    leadingIcon: const PhosphorIcon(PhosphorIconsLight.check),
+                    onPressed: () {
+                      controller.enableSelectionMode();
+                      controller.select(entity.path);
+                      onSelectionChanged();
+                    },
+                    child: Text(AppLocalizations.of(context).select),
+                  ),
+                  MenuItemButton(
+                    leadingIcon: const PhosphorIcon(PhosphorIconsLight.copy),
+                    onPressed: () {
+                      final page = data.getPage(entity.path);
+                      if (page == null) return;
+                      context.read<DocumentBloc>().add(
+                        PagesAdded([
+                          PageAddedDetails(
+                            page: page,
+                            name: entity.name,
+                            index: pageNumber,
+                          ),
+                        ]),
+                      );
+                    },
+                    child: Text(AppLocalizations.of(context).duplicate),
+                  ),
+                  MenuItemButton(
+                    leadingIcon: const PhosphorIcon(
+                      PhosphorIconsLight.trash,
+                      color: MyNoteDesign.danger,
+                    ),
+                    onPressed: selected
+                        ? null
+                        : () async {
+                            final result = await showDialog<bool>(
+                              context: context,
+                              builder: (context) => const DeleteDialog(),
+                            );
+                            if (result != true || !context.mounted) {
+                              return;
+                            }
+                            context.read<DocumentBloc>().add(
+                              PageRemoved(entity.path),
+                            );
+                          },
+                    child: Text(
+                      AppLocalizations.of(context).delete,
+                      style: const TextStyle(color: MyNoteDesign.danger),
+                    ),
+                  ),
+                ],
+                builder: (context, menuController, child) => InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => menuController.isOpen
+                      ? menuController.close()
+                      : menuController.open(),
+                  child: const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: Center(
+                      child: PhosphorIcon(
+                        PhosphorIconsLight.caretDown,
+                        size: 14,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

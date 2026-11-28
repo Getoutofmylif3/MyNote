@@ -16,19 +16,7 @@ class EditorInputCubit(
   final SettingsCubit settingsCubit, [
   super.initial = const EditorInputState(),
 ]) extends Cubit<EditorInputState> {
-  ToolCubit? _toolCubit;
-
-  void bindToolCubit(ToolCubit toolCubit) {
-    _toolCubit = toolCubit;
-  }
-
-  @override
-  void onChange(Change<EditorInputState> change) {
-    super.onChange(change);
-    if (change.nextState.lastPosition != change.currentState.lastPosition) {
-      _toolCubit?.scheduleNetworkingState();
-    }
-  }
+  void bindToolCubit(ToolCubit toolCubit) {}
 
   void replace(EditorInputState state) => emit(state);
 
@@ -126,10 +114,4 @@ class EditorInputCubit(
   void enterTouchHideUI() => emit(state.copyWith(hideUi: .touch));
 
   void exitHideUI() => emit(state.copyWith(hideUi: .visible));
-
-  @override
-  Future<void> close() {
-    _toolCubit = null;
-    return super.close();
-  }
 }

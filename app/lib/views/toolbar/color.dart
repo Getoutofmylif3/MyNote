@@ -1,6 +1,7 @@
 import 'package:butterfly/api/file_system.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/dialogs/packs/select.dart';
+import 'package:butterfly/theme.dart';
 import 'package:butterfly/views/toolbar/view.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:material_ui/material_ui.dart';
@@ -214,50 +215,46 @@ class _ColorToolbarViewState extends State<ColorToolbarView> {
                 ],
                 if (widget.strokeWidth != null &&
                     widget.onStrokeWidthChanged != null) ...[
-                  Center(
-                    child: SizedBox(
-                      width: 180,
-                      child: NumberInput(
-                        value: widget.strokeWidth!,
-                        min: 0,
-                        step: 0.1,
-                        fractionDigits: 1,
-                        errorText: AppLocalizations.of(context).error,
-                        onChanged: widget.onStrokeWidthChanged,
-                      ),
-                    ),
+                  ..._buildThicknessPresets(
+                    context,
+                    widget.strokeWidth!,
+                    widget.onStrokeWidthChanged!,
                   ),
-                  const VerticalDivider(),
+                  const SizedBox(height: 24, child: VerticalDivider(width: 12)),
                 ],
                 if (!palette.colors.contains(color)) ...[
-                  ColorButton.srgb(
-                    color: widget.color,
+                  _buildSwatch(
+                    context,
+                    value: widget.color,
                     selected: true,
                     onTap: () => _addColor(selected),
                   ),
-                  const VerticalDivider(),
+                  const SizedBox(height: 24, child: VerticalDivider(width: 12)),
                 ],
                 if (selected != null) ...[
                   ...List.generate(palette.colors.length, (index) {
                     final value = palette.colors[index];
 
-                    return ColorButton.srgb(
-                      color: value,
+                    return _buildSwatch(
+                      context,
+                      value: value,
                       selected: value == color,
                       onTap: () => widget.onChanged(value),
-                      onSecondaryTap: () =>
-                          _changeColor(selected, index, value),
                       onLongPress: () => _changeColor(selected, index, value),
                     );
                   }),
                   Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: InkWell(
-                      onTap: () => _addColor(selected),
-                      borderRadius: const BorderRadius.all(Radius.circular(12)),
-                      child: const AspectRatio(
-                        aspectRatio: 1,
-                        child: PhosphorIcon(PhosphorIconsLight.plus),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
+                      ),
+                      tooltip: AppLocalizations.of(context).add,
+                      onPressed: () => _addColor(selected),
+                      icon: const PhosphorIcon(
+                        PhosphorIconsLight.plus,
+                        size: 20,
                       ),
                     ),
                   ),
@@ -282,7 +279,10 @@ class _ColorToolbarViewState extends State<ColorToolbarView> {
                         _colorPalette = Future.value(result);
                       });
                     },
-                    icon: const PhosphorIcon(PhosphorIconsLight.package),
+                    icon: const PhosphorIcon(
+                      PhosphorIconsLight.package,
+                      size: 20,
+                    ),
                     tooltip: AppLocalizations.of(context).selectAsset,
                   ),
                 ),
@@ -291,6 +291,107 @@ class _ColorToolbarViewState extends State<ColorToolbarView> {
           ),
         );
       },
+    );
+  }
+
+  List<Widget> _buildThicknessPresets(
+    BuildContext context,
+    double currentWidth,
+    void Function(double) onChanged,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final chipBg = isDark
+        ? MyNoteDesign.primaryBlueDarkMode
+        : MyNoteDesign.selectedChipBg;
+    final lineColor = isDark ? MyNoteDesign.onBlue : MyNoteDesign.ink;
+    const presets = [2.0, 5.0, 10.0];
+
+    return [
+      for (var i = 0; i < presets.length; i++)
+        Builder(
+          builder: (context) {
+            final preset = presets[i];
+            final selected = (currentWidth - preset).abs() < 1.2;
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Material(
+                  color: selected ? chipBg : Colors.transparent,
+                  borderRadius: const BorderRadius.all(
+                    Radius.circular(MyNoteDesign.selectedToolRadius),
+                  ),
+                  child: InkWell(
+                    borderRadius: const BorderRadius.all(
+                      Radius.circular(MyNoteDesign.selectedToolRadius),
+                    ),
+                    onTap: () => onChanged(preset),
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Center(
+                        child: Container(
+                          width: 18,
+                          height: (i + 1) * 2.0,
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? MyNoteDesign.primaryBlue
+                                : lineColor,
+                            borderRadius: const BorderRadius.all(
+                              Radius.circular(MyNoteDesign.pillRadius),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+    ];
+  }
+
+  Widget _buildSwatch(
+    BuildContext context, {
+    required SRGBColor value,
+    required bool selected,
+    required VoidCallback onTap,
+    VoidCallback? onLongPress,
+  }) {
+    final flutterColor = Color(value.value);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: GestureDetector(
+          onSecondaryTap: onLongPress,
+          onLongPress: onLongPress,
+          child: InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 28,
+              height: 28,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: selected
+                      ? MyNoteDesign.selectionBlue
+                      : MyNoteDesign.dividerLight,
+                  width: selected ? 2.5 : 1,
+                ),
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: flutterColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

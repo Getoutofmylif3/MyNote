@@ -142,9 +142,9 @@ abstract class GenericTextRenderer<T extends LabelElement> extends Renderer<T> {
     text.MathTextSpan span,
   ) => Padding(
     padding: const EdgeInsets.all(1),
-    child: Math.tex(
+    child: Text(
       span.text,
-      textStyle:
+      style:
           (styleSheet.resolveSpanProperty(span.property) ??
                   const text.DefinedSpanProperty())
               .toFlutter(

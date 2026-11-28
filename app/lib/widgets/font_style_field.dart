@@ -144,13 +144,13 @@ class _FontStyleFieldState extends State<FontStyleField> {
       if (compact) {
         return IconButton(
           onPressed: toggle,
-          tooltip: 'Fallback fonts',
+          tooltip: 'Phông chữ dự phòng',
           icon: icon,
         );
       }
       final label = fontFamilyFallback.isEmpty
-          ? 'Fallback fonts'
-          : 'Fallback fonts: ${fontFamilyFallback.join(', ')}';
+          ? 'Phông chữ dự phòng'
+          : 'Phông chữ dự phòng: ${fontFamilyFallback.join(', ')}';
       return Align(
         alignment: Alignment.centerLeft,
         child: OutlinedButton.icon(

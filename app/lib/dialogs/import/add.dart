@@ -13,7 +13,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_leap/material_leap.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../api/open.dart';
 import '../../bloc/document_bloc.dart';
 
 class AddDialog extends StatefulWidget {
@@ -92,8 +91,6 @@ class _AddDialogState extends State<AddDialog> {
     final imports = await Future.wait(
       const [
         ImportType.file,
-        ImportType.oneNote,
-        ImportType.camera,
       ].map((type) async => (type, await type.isAvailable())),
     );
 
@@ -183,11 +180,6 @@ class _AddDialogState extends State<AddDialog> {
             ],
           ),
           middle: isMobile ? null : _buildSearchBar(context),
-          trailing: IconButton(
-            onPressed: () => openHelp(['add']),
-            icon: const PhosphorIcon(PhosphorIconsLight.sealQuestion),
-            tooltip: localizations.help,
-          ),
         ),
       ),
     );

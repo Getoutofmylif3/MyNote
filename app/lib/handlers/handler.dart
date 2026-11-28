@@ -9,19 +9,15 @@ import 'package:butterfly/api/open.dart';
 import 'package:butterfly/bloc/document_bloc.dart';
 import 'package:butterfly/cubits/settings.dart';
 import 'package:butterfly/cubits/transform.dart';
-import 'package:butterfly/dialogs/area/context.dart';
 import 'package:butterfly/dialogs/collections.dart';
 import 'package:butterfly/dialogs/elements.dart';
-import 'package:butterfly/dialogs/export/batch.dart';
 import 'package:butterfly/helpers/element.dart';
-import 'package:butterfly/helpers/page.dart';
+import 'package:butterfly/helpers/notebook.dart';
 import 'package:butterfly/helpers/point.dart';
 import 'package:butterfly/helpers/rect.dart';
 import 'package:butterfly/models/cursor.dart';
-import 'package:butterfly/renderers/foregrounds/area.dart';
 import 'package:butterfly/renderers/foregrounds/select.dart';
 import 'package:butterfly/services/export.dart';
-import 'package:butterfly/views/toolbar/polygon.dart';
 import 'package:butterfly/visualizer/tool.dart';
 import 'package:butterfly_api/butterfly_api.dart';
 import 'package:butterfly_api/butterfly_text.dart' as text;
@@ -32,10 +28,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:butterfly/src/generated/i18n/app_localizations.dart';
-import 'package:image/image.dart' as img;
 import 'package:lw_sysapi/lw_sysapi.dart';
 import 'package:material_leap/material_leap.dart';
-import 'package:barcode/barcode.dart' hide BarcodeType;
 
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -45,50 +39,35 @@ import '../actions/select.dart';
 import '../actions/full_screen.dart';
 import '../api/save.dart';
 import '../cubits/editor_controller.dart';
-import '../dialogs/import/camera.dart';
 import '../models/label.dart';
 import '../models/viewport.dart';
 import '../renderers/cursors/eraser.dart';
 import '../renderers/cursors/label.dart';
 import '../renderers/renderer.dart';
 import '../selections/selection.dart';
-import '../services/asset.dart';
 import '../services/import.dart';
 import '../theme.dart';
 import '../views/toolbar/color.dart';
-import '../views/toolbar/components.dart';
 import '../views/toolbar/label.dart';
-import '../views/toolbar/presentation/toolbar.dart';
 import '../widgets/context_menu.dart';
 
 import 'package:one_dollar_unistroke_recognizer/one_dollar_unistroke_recognizer.dart';
 
 part 'mixins.dart';
 
-part 'area.dart';
 part 'asset.dart';
-part 'barcode.dart';
 part 'eraser.dart';
-part 'export.dart';
 part 'full_screen.dart';
 part 'hand.dart';
 part 'import.dart';
 part 'label.dart';
-part 'laser.dart';
 part 'collection.dart';
 part 'pen.dart';
-part 'eye_dropper.dart';
-part 'presentation.dart';
 part 'redo.dart';
 part 'ruler.dart';
-part 'grid.dart';
-part 'polygon.dart';
 part 'select.dart';
 part 'shape.dart';
 part 'table.dart';
-part 'spacer.dart';
-part 'stamp.dart';
-part 'texture.dart';
 part 'undo.dart';
 
 @immutable
@@ -109,14 +88,6 @@ class EventContext {
   DocumentLoadSuccess? getState() {
     final state = getDocumentBloc().state;
     if (state is! DocumentLoadSuccess) {
-      return null;
-    }
-    return state;
-  }
-
-  DocumentPresentationState? getPresentationState() {
-    final state = getDocumentBloc().state;
-    if (state is! DocumentPresentationState) {
       return null;
     }
     return state;
@@ -323,22 +294,12 @@ abstract class Handler<T> {
       PenTool() => PenHandler(tool),
       EraserTool() => EraserHandler(tool),
       CollectionTool() => CollectionHandler(tool),
-      AreaTool() => AreaHandler(tool),
-      LaserTool() => LaserHandler(tool),
       ShapeTool() => ShapeHandler(tool),
       TableTool() => TableHandler(tool),
-      StampTool() => StampHandler(tool),
-      PresentationTool() => PresentationHandler(tool),
-      SpacerTool() => SpacerHandler(tool),
       FullScreenTool() => FullScreenHandler(tool),
-      TextureTool() => TextureHandler(tool),
       AssetTool() => AssetHandler(tool),
-      EyeDropperTool() => EyeDropperHandler(tool),
-      ExportTool() => ExportHandler(tool),
-      GridTool() => GridHandler(tool),
       RulerTool() => RulerHandler(tool),
-      BarcodeTool() => BarcodeHandler(tool),
-      PolygonTool() => PolygonHandler(tool),
+      _ => HandHandler(HandTool()),
     } as Handler<T>;
   }
 

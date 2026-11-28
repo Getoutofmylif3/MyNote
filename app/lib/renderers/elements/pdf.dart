@@ -1,7 +1,17 @@
 part of '../renderer.dart';
 
 class PdfRenderer extends Renderer<PdfElement> {
+  static const int _kMaxRetainedPdfImages = 28;
+  static const int _kMaxTileEdge = 2048;
+  static final List<PdfRenderer> _retainedPdfRenderers = [];
+  static final Paint _bitmapPaint = Paint()
+    ..filterQuality = FilterQuality.medium
+    ..isAntiAlias = true;
+
   final AsyncResource<({ui.Image image, double? scale, int? bucket})> _image;
+  final AsyncResource<({ui.Image image, Rect pageRect, double scale})> _tile =
+      AsyncResource(disposeValue: (value) => value.image.dispose());
+  bool _isHidden = false;
   ui.Image? get image => _image.value?.image;
   double? get renderedScale => _image.value?.scale;
   int? get _renderedBucket => _image.value?.bucket;
@@ -73,6 +83,7 @@ class PdfRenderer extends Renderer<PdfElement> {
     final shouldUpdate = sourcePath == path;
     if (shouldUpdate) {
       _image.clear();
+      _tile.clear();
     }
     return shouldUpdate;
   }
@@ -91,24 +102,14 @@ class PdfRenderer extends Renderer<PdfElement> {
     final image = this.image;
 
     if (image == null) {
-      // Render placeholder
+      // Render crisp white/background placeholder while initial bitmap loads
       final paint = Paint()
         ..color = element.background.a > 0
             ? element.background.toColor()
-            : Colors.grey.shade200
+            : Colors.white
         ..style = PaintingStyle.fill;
       canvas.drawRect(rect, paint);
     } else {
-      final currentScale = transform.size * transform.pixelRatio;
-      final isFastZoom =
-          transform.friction != null ||
-          (renderedScale != null &&
-              renderedScale! > 0 &&
-              (renderedScale! - currentScale).abs() > renderedScale! * 0.15);
-      final paint = Paint()
-        ..filterQuality =
-            isFastZoom ? FilterQuality.low : FilterQuality.medium
-        ..isAntiAlias = !isFastZoom;
       final signedSize = _signedSize;
       canvas.save();
       canvas.translate(element.position.x, element.position.y);
@@ -117,9 +118,28 @@ class PdfRenderer extends Renderer<PdfElement> {
         image,
         Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
         Rect.fromLTWH(0, 0, signedSize.dx.abs(), signedSize.dy.abs()),
-        paint,
+        _bitmapPaint,
       );
       canvas.restore();
+
+      // Overlay crisp native-DPI cropped tile when zoomed in close on PDF text
+      final tile = _tile.value;
+      if (tile != null &&
+          !element.invert &&
+          signedSize.dx > 0 &&
+          signedSize.dy > 0) {
+        canvas.drawImageRect(
+          tile.image,
+          Rect.fromLTWH(
+            0,
+            0,
+            tile.image.width.toDouble(),
+            tile.image.height.toDouble(),
+          ),
+          tile.pageRect,
+          _bitmapPaint,
+        );
+      }
     }
   }
 
@@ -164,7 +184,19 @@ class PdfRenderer extends Renderer<PdfElement> {
     CameraTransform renderTransform,
     ui.Size size,
   ) {
-    _image.clear();
+    _isHidden = true;
+    _tile.clear();
+    // Keep recently viewed PDF pages decoded in memory so scrolling back/forth
+    // across pages is instant without re-rasterizing or flashing grey.
+    _retainedPdfRenderers.remove(this);
+    _retainedPdfRenderers.add(this);
+    while (_retainedPdfRenderers.length > _kMaxRetainedPdfImages) {
+      final oldest = _retainedPdfRenderers.removeAt(0);
+      if (!identical(oldest, this) && oldest._isHidden) {
+        oldest._image.clear();
+        oldest._tile.clear();
+      }
+    }
   }
 
   @override
@@ -174,14 +206,23 @@ class PdfRenderer extends Renderer<PdfElement> {
     CameraTransform renderTransform,
     ui.Size size,
   ) async {
-    final isZooming =
-        editorController.rendererCubit.isZoomInteracting ||
-        renderTransform.friction != null;
+    _isHidden = false;
+    _retainedPdfRenderers.remove(this);
+    final isInteracting = editorController.rendererCubit.isCameraInteracting;
+    if (isInteracting && image != null) {
+      return;
+    }
+    final liveTransform = editorController.transformCubit.state;
+    final liveSize =
+        editorController.rendererCubit.state.cameraViewport.viewportSize ??
+        size;
     return _renderImage(
       blocState.assetService,
       blocState.data,
       renderTransform.size * renderTransform.pixelRatio,
-      lowRes: isZooming,
+      lowRes: isInteracting,
+      viewTransform: liveTransform,
+      viewportSize: liveSize,
       onRepaint: editorController.rendererCubit.refreshRepaint,
     );
   }
@@ -193,20 +234,144 @@ class PdfRenderer extends Renderer<PdfElement> {
     CameraTransform renderTransform,
     ui.Size size,
   ) async {
-    final isZooming =
-        editorController.rendererCubit.isZoomInteracting ||
-        renderTransform.friction != null;
-    if (isZooming && image != null) {
+    final isInteracting = editorController.rendererCubit.isCameraInteracting;
+    if (isInteracting && image != null) {
       return;
     }
+    final liveTransform = editorController.transformCubit.state;
+    final liveSize =
+        editorController.rendererCubit.state.cameraViewport.viewportSize ??
+        size;
     final scale = renderTransform.size * renderTransform.pixelRatio;
     return _renderImage(
       blocState.assetService,
       blocState.data,
       scale,
-      lowRes: isZooming,
+      lowRes: isInteracting,
+      viewTransform: liveTransform,
+      viewportSize: liveSize,
       onRepaint: editorController.rendererCubit.refreshRepaint,
     );
+  }
+
+  Future<void> _renderDetailTile({
+    required AssetService assetService,
+    required NoteData document,
+    required double scale,
+    required CameraTransform viewTransform,
+    required ui.Size viewportSize,
+    VoidCallback? onRepaint,
+  }) async {
+    final signedSize = _signedSize;
+    if (element.invert || signedSize.dx <= 0 || signedSize.dy <= 0) {
+      _tile.clear();
+      return;
+    }
+    final pageRect = rect;
+    final screenDocRect = viewTransform.localToGlobalRect(
+      Offset.zero & viewportSize,
+    );
+    final visibleOnPage = pageRect.intersect(screenDocRect);
+    if (visibleOnPage.isEmpty ||
+        visibleOnPage.width < 1 ||
+        visibleOnPage.height < 1) {
+      _tile.clear();
+      return;
+    }
+
+    // Check if existing crisp tile already covers the visible region at matching scale
+    final existingTile = _tile.value;
+    if (existingTile != null &&
+        (existingTile.scale - scale).abs() <= existingTile.scale * 0.14 &&
+        existingTile.pageRect.left <= visibleOnPage.left + 0.5 &&
+        existingTile.pageRect.top <= visibleOnPage.top + 0.5 &&
+        existingTile.pageRect.right >= visibleOnPage.right - 0.5 &&
+        existingTile.pageRect.bottom >= visibleOnPage.bottom - 0.5) {
+      return;
+    }
+
+    // Expand visible crop by 35% overscan so small pans stay crisp with zero re-render
+    final padX = visibleOnPage.width * 0.35;
+    final padY = visibleOnPage.height * 0.35;
+    final targetRect = visibleOnPage
+        .inflate(max(padX, padY))
+        .intersect(pageRect);
+    if (targetRect.width < 1 || targetRect.height < 1) return;
+
+    // Clamp tile pixel dimensions so rasterization stays fast (~15-30ms) & low-RAM
+    var tileScale = scale;
+    final rawTileW = targetRect.width * tileScale;
+    final rawTileH = targetRect.height * tileScale;
+    final maxTileDim = max(rawTileW, rawTileH);
+    if (maxTileDim > _kMaxTileEdge) {
+      tileScale *= _kMaxTileEdge / maxTileDim;
+    }
+
+    final fullWInt = max(1, (pageRect.width * tileScale).round());
+    final fullHInt = max(1, (pageRect.height * tileScale).round());
+    final scaleX = fullWInt / pageRect.width;
+    final scaleY = fullHInt / pageRect.height;
+    final cropX = ((targetRect.left - pageRect.left) * scaleX).floor().clamp(
+      0,
+      fullWInt - 1,
+    );
+    final cropY = ((targetRect.top - pageRect.top) * scaleY).floor().clamp(
+      0,
+      fullHInt - 1,
+    );
+    final tileW = max(
+      1,
+      min(fullWInt - cropX, (targetRect.width * scaleX).ceil()),
+    );
+    final tileH = max(
+      1,
+      min(fullHInt - cropY, (targetRect.height * scaleY).ceil()),
+    );
+    if (tileW <= 0 || tileH <= 0) return;
+
+    final exactPageRect = Rect.fromLTWH(
+      pageRect.left + cropX / scaleX,
+      pageRect.top + cropY / scaleY,
+      tileW / scaleX,
+      tileH / scaleY,
+    );
+
+    await _tile.load(
+      (task) async {
+        final data = await assetService.getPdfDocument(
+          element.source,
+          document,
+        );
+        if (data == null || task.isCanceled) return null;
+        return assetService.runPdfRenderTask(() async {
+          if (task.isCanceled) return null;
+          final raster = await data.pages
+              .elementAtOrNull(element.page)
+              ?.render(
+                x: cropX,
+                y: cropY,
+                width: tileW,
+                height: tileH,
+                fullWidth: fullWInt.toDouble(),
+                fullHeight: fullHInt.toDouble(),
+              );
+          if (raster == null) return null;
+          try {
+            if (task.isCanceled) return null;
+            final uiImage = await raster.createImage();
+            return (
+              image: uiImage,
+              pageRect: exactPageRect,
+              scale: scale,
+            );
+          } finally {
+            raster.dispose();
+          }
+        });
+      },
+      onError: (_, _) => _tile.clear(),
+    );
+    onRepaint?.call();
   }
 
   Future<void> _renderImage(
@@ -214,24 +379,50 @@ class PdfRenderer extends Renderer<PdfElement> {
     NoteData document,
     double scale, {
     bool lowRes = false,
+    CameraTransform? viewTransform,
+    ui.Size? viewportSize,
     VoidCallback? onRepaint,
   }) async {
     final renderRect = rect;
     final maxSide = max(renderRect.width.abs(), renderRect.height.abs());
     if (maxSide <= 0) return;
 
-    final effectiveScale = lowRes ? scale * 0.45 : scale;
+    final targetMaxEdge = maxSide * scale;
+    final needsDetailTile =
+        !lowRes &&
+        !element.invert &&
+        targetMaxEdge > 2048 * 1.12 &&
+        viewTransform != null &&
+        viewportSize != null &&
+        viewportSize.width > 0 &&
+        viewportSize.height > 0;
+    if (!needsDetailTile && _tile.value != null) {
+      _tile.clear();
+    }
+
+    final effectiveScale = lowRes ? scale * 0.5 : scale;
     final desiredBucket = AssetService.quantizePdfDimension(
       maxSide * effectiveScale,
       lowRes: lowRes,
     );
 
-    if (image != null) {
-      if (lowRes) return;
-      if (_renderedBucket == desiredBucket) return;
+    final baseReady =
+        image != null && (lowRes || _renderedBucket == desiredBucket);
+    if (baseReady) {
+      if (needsDetailTile) {
+        await _renderDetailTile(
+          assetService: assetService,
+          document: document,
+          scale: scale,
+          viewTransform: viewTransform,
+          viewportSize: viewportSize,
+          onRepaint: onRepaint,
+        );
+      }
+      return;
     }
 
-    // Fast synchronous LRU cache hit for exact bucket
+    // Fast synchronous LRU cache hit for exact bucket (zero frame delay!)
     final exactCached = assetService.getCachedPdfPage(
       element.source,
       element.page,
@@ -239,18 +430,38 @@ class PdfRenderer extends Renderer<PdfElement> {
       element.invert,
     );
     if (exactCached != null) {
-      await _image.load(
-        (_) async => (
-          image: exactCached,
-          scale: lowRes ? scale * 0.45 : scale,
-          bucket: desiredBucket,
-        ),
-      );
+      _image.setValue((
+        image: exactCached,
+        scale: effectiveScale,
+        bucket: desiredBucket,
+      ));
       onRepaint?.call();
+      if (!lowRes && !element.invert) {
+        unawaited(
+          assetService.prefetchAdjacentPdfPages(
+            source: element.source,
+            currentPage: element.page,
+            bucket: min(desiredBucket, 1448),
+            pageWidth: renderRect.width,
+            pageHeight: renderRect.height,
+            document: document,
+          ),
+        );
+      }
+      if (needsDetailTile) {
+        await _renderDetailTile(
+          assetService: assetService,
+          document: document,
+          scale: scale,
+          viewTransform: viewTransform,
+          viewportSize: viewportSize,
+          onRepaint: onRepaint,
+        );
+      }
       return;
     }
 
-    // Seed with any already-cached resolution so there is no grey flash
+    // Seed synchronously with any already-cached resolution so there is ZERO grey flash
     if (image == null) {
       final fallbackCached = assetService.getAnyCachedPdfPage(
         element.source,
@@ -259,9 +470,7 @@ class PdfRenderer extends Renderer<PdfElement> {
         preferredBucket: desiredBucket,
       );
       if (fallbackCached != null) {
-        await _image.load(
-          (_) async => (image: fallbackCached, scale: 0.0, bucket: -1),
-        );
+        _image.setValue((image: fallbackCached, scale: 0.0, bucket: -1));
         onRepaint?.call();
         if (lowRes) return;
       }
@@ -291,7 +500,7 @@ class PdfRenderer extends Renderer<PdfElement> {
           if (rechecked != null) {
             return (
               image: rechecked,
-              scale: lowRes ? scale * 0.45 : scale,
+              scale: effectiveScale,
               bucket: desiredBucket,
             );
           }
@@ -334,9 +543,21 @@ class PdfRenderer extends Renderer<PdfElement> {
             element.invert,
             uiImage,
           );
+          if (!lowRes && !element.invert) {
+            unawaited(
+              assetService.prefetchAdjacentPdfPages(
+                source: element.source,
+                currentPage: element.page,
+                bucket: min(desiredBucket, 1448),
+                pageWidth: renderRect.width,
+                pageHeight: renderRect.height,
+                document: document,
+              ),
+            );
+          }
           return (
             image: uiImage,
-            scale: lowRes ? scale * 0.45 : scale,
+            scale: effectiveScale,
             bucket: desiredBucket,
           );
         });
@@ -351,6 +572,16 @@ class PdfRenderer extends Renderer<PdfElement> {
       },
     );
     onRepaint?.call();
+    if (needsDetailTile) {
+      await _renderDetailTile(
+        assetService: assetService,
+        document: document,
+        scale: scale,
+        viewTransform: viewTransform,
+        viewportSize: viewportSize,
+        onRepaint: onRepaint,
+      );
+    }
   }
 
   @override
@@ -386,6 +617,8 @@ class PdfRenderer extends Renderer<PdfElement> {
 
   @override
   void dispose() {
+    _retainedPdfRenderers.remove(this);
+    _tile.dispose();
     _image.dispose();
   }
 }

@@ -2,7 +2,6 @@
 
 import 'dart:io';
 
-import 'package:butterfly/visualizer/element.dart';
 import 'package:butterfly/visualizer/icon.dart';
 import 'package:butterfly/visualizer/property.dart';
 import 'package:butterfly_api/butterfly_api.dart';
@@ -155,16 +154,16 @@ extension ToolVisualizer on Tool {
                 : PhosphorIconsLight.selection),
     ImportTool() =>
       filled
-          ? PhosphorIconsFill.arrowSquareIn
-          : PhosphorIconsLight.arrowSquareIn,
+          ? PhosphorIconsFill.imageSquare
+          : PhosphorIconsLight.imageSquare,
     UndoTool() =>
       filled
-          ? PhosphorIconsFill.arrowCounterClockwise
-          : PhosphorIconsLight.arrowCounterClockwise,
+          ? PhosphorIconsFill.arrowUUpLeft
+          : PhosphorIconsLight.arrowUUpLeft,
     RedoTool() =>
       filled
-          ? PhosphorIconsFill.arrowClockwise
-          : PhosphorIconsLight.arrowClockwise,
+          ? PhosphorIconsFill.arrowUUpRight
+          : PhosphorIconsLight.arrowUUpRight,
     LabelTool tool =>
       tool.mode == .markdown
           ? (filled ? PhosphorIconsFill.textbox : PhosphorIconsLight.textbox)
@@ -172,11 +171,11 @@ extension ToolVisualizer on Tool {
     PenTool tool => DisplayIcons.from(tool, filled: filled),
     EraserTool tool => tool.mode.icon(filled: filled),
     CollectionTool() =>
-      filled ? PhosphorIconsFill.folder : PhosphorIconsLight.folder,
+      filled ? PhosphorIconsFill.stack : PhosphorIconsLight.stack,
     AreaTool() =>
-      filled ? PhosphorIconsFill.monitor : PhosphorIconsLight.monitor,
+      filled ? PhosphorIconsFill.frameCorners : PhosphorIconsLight.frameCorners,
     LaserTool() =>
-      filled ? PhosphorIconsFill.cursor : PhosphorIconsLight.cursor,
+      filled ? PhosphorIconsFill.cursorClick : PhosphorIconsLight.cursorClick,
     ShapeTool tool => tool.property.shape.icon(filled: filled),
     TableTool() => filled ? PhosphorIconsFill.table : PhosphorIconsLight.table,
     SpacerTool tool =>
@@ -188,12 +187,16 @@ extension ToolVisualizer on Tool {
                 ? PhosphorIconsFill.splitVertical
                 : PhosphorIconsLight.splitVertical),
     StampTool() => filled ? PhosphorIconsFill.stamp : PhosphorIconsLight.stamp,
-    TextureTool tool => tool.texture.icon(filled: filled),
+    TextureTool() =>
+      filled ? PhosphorIconsFill.squaresFour : PhosphorIconsLight.squaresFour,
     PresentationTool() =>
-      filled ? PhosphorIconsFill.presentation : PhosphorIconsLight.presentation,
+      filled
+          ? PhosphorIconsFill.presentationChart
+          : PhosphorIconsLight.presentationChart,
     FullScreenTool() =>
       filled ? PhosphorIconsFill.arrowsOut : PhosphorIconsLight.arrowsOut,
-    AssetTool tool => tool.importType.icon(filled: filled),
+    AssetTool() =>
+      filled ? PhosphorIconsFill.package : PhosphorIconsLight.package,
     EyeDropperTool() =>
       filled ? PhosphorIconsFill.eyedropper : PhosphorIconsLight.eyedropper,
     ExportTool() =>
